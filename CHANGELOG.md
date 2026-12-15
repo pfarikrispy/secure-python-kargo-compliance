@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
+### Changed
+- Aligned release version with `guestbook-app` `v2.1.0` (end-to-end SHA-256 digest pinning across Dockerfiles, CI pipelines, and Kargo promotions).
+
 ## [2.0.1] - 2026-12-15
 
 ### Changed
