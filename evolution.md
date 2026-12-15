@@ -1,0 +1,311 @@
+# Project Evolution — Chronological File Tree by Iteration
+
+This document tracks the chronological evolution of `guestbook-app` (and its companion Kargo configuration repo `kargo-promotion-config`) across every iteration of the project.
+
+**Legend:**
+- `[A]` Added in this iteration
+- `[M]` Modified in this iteration
+- `[D]` Deleted in this iteration
+
+---
+
+## Iteration 1 — Initial Python Guestbook App on Cloud VMs (`v1.0.0`)
+
+**Goal:** Build the Python/Flask Guestbook app deployed to cloud compute instances/VMs with folder-based environments (`envs/dev`, `envs/staging`, `envs/prod` on `main`) and a companion Kargo promotion repo.
+
+### `guestbook-app/` (`7da8284`, tag `v1.0.0`)
+```text
+guestbook-app/
+├── .github/
+│   └── workflows/
+│       └── deploy-vm.yml        [A]
+├── .gitignore                   [A]
+├── README.md                    [A]
+├── pyproject.toml               [A]
+├── app/
+│   ├── __init__.py              [A]
+│   └── main.py                  [A]
+├── deploy/
+│   ├── ansible/
+│   │   └── deploy.yml           [A]
+│   ├── scripts/
+│   │   └── deploy-vm.sh         [A]
+│   └── systemd/
+│       └── guestbook.service    [A]
+├── envs/
+│   ├── dev/
+│   │   ├── config.yaml          [A]
+│   │   ├── inventory.ini        [A]
+│   │   └── release.yaml         [A]
+│   ├── staging/
+│   │   ├── config.yaml          [A]
+│   │   ├── inventory.ini        [A]
+│   │   └── release.yaml         [A]
+│   └── prod/
+│       ├── config.yaml          [A]
+│       ├── inventory.ini        [A]
+│       └── release.yaml         [A]
+└── tests/
+    └── test_app.py              [A]
+```
+
+### Companion `kargo-promotion-config/` (`04f92be`)
+```text
+kargo-promotion-config/
+├── README.md                            [A]
+├── kustomization.yaml                   [A]
+├── project.yaml                         [A]
+├── warehouse.yaml                       [A]
+├── credentials/
+│   └── secrets.example.yaml             [A]
+├── promotion-tasks/
+│   ├── promote-vm-direct.yaml           [A]
+│   └── promote-vm-via-pr.yaml           [A]
+├── stages/
+│   ├── dev.yaml                         [A]
+│   ├── staging.yaml                     [A]
+│   └── prod.yaml                        [A]
+└── verification/
+    ├── vm-health-check.yaml             [A]
+    ├── vm-smoke-test.yaml               [A]
+    └── vm-prod-verification.yaml        [A]
+```
+
+---
+
+## Iteration 2 — Distroless Containerization, Helm Chart & GitLab Migration (`v1.1.0`)
+
+**Goal:** Containerize the app into a minimal distroless image, add a Helm chart with folder-based `envs/*/values.yaml`, and migrate CI/CD and Kargo from GitHub to GitLab.
+
+### `guestbook-app/` (`34f2d97`, tag `v1.1.0`)
+```text
+guestbook-app/
+├── .dockerignore                        [A]
+├── .github/
+│   └── workflows/
+│       └── deploy-vm.yml                [D]
+├── .gitlab-ci.yml                       [A]
+├── Dockerfile                           [A]
+├── README.md                            [M]
+├── charts/
+│   └── guestbook/
+│       ├── Chart.yaml                   [A]
+│       ├── values.yaml                  [A]
+│       └── templates/
+│           ├── _helpers.tpl             [A]
+│           ├── configmap.yaml           [A]
+│           ├── deployment.yaml          [A]
+│           ├── ingress.yaml             [A]
+│           ├── pvc.yaml                 [A]
+│           ├── service.yaml             [A]
+│           └── serviceaccount.yaml      [A]
+└── envs/
+    ├── dev/
+    │   └── values.yaml                  [A]
+    ├── staging/
+    │   └── values.yaml                  [A]
+    └── prod/
+        └── values.yaml                  [A]
+```
+
+### Companion `kargo-promotion-config/` (`1812fd7`)
+```text
+kargo-promotion-config/
+├── README.md                            [M]
+├── kustomization.yaml                   [M]
+├── warehouse.yaml                       [M]
+├── credentials/
+│   └── secrets.example.yaml             [M]
+├── promotion-tasks/
+│   ├── promote-helm-direct.yaml         [A]
+│   ├── promote-helm-via-mr.yaml         [A]
+│   ├── promote-vm-direct.yaml           [D]
+│   └── promote-vm-via-pr.yaml           [D]
+└── stages/
+    ├── dev.yaml                         [M]
+    ├── staging.yaml                     [M]
+    └── prod.yaml                        [M]
+```
+
+---
+
+## Iteration 3 — Python 3.13 Upgrade & Hash-Locked Dependencies (`v1.2.0`)
+
+**Goal:** Upgrade the Python runtime and container base to Python 3.13, pin all direct dependencies, and generate multi-platform SHA-256 and PEP 751 lockfiles.
+
+### `guestbook-app/` (`d937e4e`, tag `v1.2.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── Dockerfile                           [M]
+├── README.md                            [M]
+├── pyproject.toml                       [M]
+├── pylock.toml                          [A]
+├── pylock.dev.toml                      [A]
+├── requirements.lock                    [A]
+├── requirements-dev.lock                [A]
+└── deploy/
+    └── ansible/
+        └── deploy.yml                   [M]
+```
+
+---
+
+## Iteration 4 — OSS Linting, IaC/SAST/Secret/CVE Scanning & JUnit + SARIF Artifacts (`v1.3.0`)
+
+**Goal:** Add Checkov, Hadolint, OpenGrep, Gitleaks, and Trivy CVE scanning to GitLab CI, remediate all Checkov findings in `Dockerfile` and Helm templates, and publish all reports in both JUnit XML and SARIF 2.1.0.
+
+### `guestbook-app/` (`da692d5`, tag `v1.3.0`)
+```text
+guestbook-app/
+├── .checkov.yaml                        [A]
+├── .dockerignore                        [M]
+├── .gitignore                           [M]
+├── .gitlab-ci.yml                       [M]
+├── .hadolint.yaml                       [A]
+├── Dockerfile                           [M]
+├── charts/
+│   └── guestbook/
+│       ├── values.yaml                  [M]
+│       └── templates/
+│           ├── configmap.yaml           [M]
+│           ├── deployment.yaml          [M]
+│           ├── ingress.yaml             [M]
+│           ├── pvc.yaml                 [M]
+│           ├── service.yaml             [M]
+│           └── serviceaccount.yaml      [M]
+├── envs/
+│   ├── dev/
+│   │   └── values.yaml                  [M]
+│   ├── staging/
+│   │   └── values.yaml                  [M]
+│   └── prod/
+│       └── values.yaml                  [M]
+└── scripts/
+    ├── junit_to_sarif.py                [A]
+    └── sarif_to_junit.py                [A]
+```
+
+### Companion `kargo-promotion-config/` (`f2ab166`)
+```text
+kargo-promotion-config/
+├── .checkov.yaml                        [A]
+├── .gitignore                           [A]
+└── .gitlab-ci.yml                       [A]
+```
+
+---
+
+## Iteration 5 — Pipeline Self-Checks with `glsec` & `gitlab-compliance` (`v1.4.0`)
+
+**Goal:** Add a `ci-compliance` stage validating `.gitlab-ci.yml` itself using `glsec` and `gitlab-compliance`, publishing both JUnit and SARIF artifacts.
+
+### `guestbook-app/` (`33a66a8`, tag `v1.4.0`)
+```text
+guestbook-app/
+├── .dockerignore                        [M]
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [A]
+└── compliance/
+    └── gitlab-ci.feature                [A]
+```
+
+### Companion `kargo-promotion-config/` (`b34fa89`)
+```text
+kargo-promotion-config/
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [A]
+├── compliance/
+│   └── gitlab-ci.feature                [A]
+└── scripts/
+    └── junit_to_sarif.py                [A]
+```
+
+---
+
+## Iteration 6 — Hardened Container Images via `dhi.io` & `cgr.dev` (`v1.5.0`)
+
+**Goal:** Prioritize free hardened container images from Docker Hardened Images (`dhi.io`) and Chainguard (`cgr.dev`), falling back to `docker.io`/`ghcr.io` only when no free hardened equivalent exists.
+
+### `guestbook-app/` (`dc3db44`, tag `v1.5.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── .hadolint.yaml                       [M]
+├── Dockerfile                           [M]
+├── README.md                            [M]
+└── scripts/
+    └── trivy-junit.tpl                  [A]
+```
+
+### Companion `kargo-promotion-config/` (`b7bc294`)
+```text
+kargo-promotion-config/
+└── .gitlab-ci.yml                       [M]
+```
+
+---
+
+## Iteration 7 — Automated Trusted-Registry Compliance Policy & Reporting (`v1.6.0`)
+
+**Goal:** Automatically flag container images not coming from trusted hardened registries (`dhi.io/`, `cgr.dev/`, `registry.gitlab.com/`), surfacing approved fallbacks as advisory warnings and untrusted images as failures in JUnit and SARIF reports.
+
+### `guestbook-app/` (`5ca00c0`, tag `v1.6.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [M]
+├── compliance/
+│   ├── gitlab-ci.feature                [M]
+│   └── trusted-registries.yaml          [A]
+└── scripts/
+    └── check_trusted_registries.py      [A]
+```
+
+### Companion `kargo-promotion-config/` (`b493849`)
+```text
+kargo-promotion-config/
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [M]
+├── compliance/
+│   ├── gitlab-ci.feature                [M]
+│   └── trusted-registries.yaml          [A]
+└── scripts/
+    └── check_trusted_registries.py      [A]
+```
+
+---
+
+## Iteration 8 — Documentation Consolidation
+
+**Goal:** Update all README files across the workspace and add this chronological evolution log (`evolution.md`).
+
+### `guestbook-app/` (`5659c92` + current)
+```text
+guestbook-app/
+├── README.md                            [M]
+└── evolution.md                         [A]
+```
+
+### Companion `kargo-promotion-config/` (`232efde`) & Workspace Root
+```text
+kargo-usecase/
+├── README.md                            [M]
+└── kargo-promotion-config/
+    └── README.md                        [M]
+```
+
+---
+
+## Summary Timeline
+
+| Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
+| :---: | :--- | :--- | :--- |
+| 1 | `v1.0.0` (`7da8284`) | VM-deployed Guestbook + Kargo | Flask app, folder-based `envs/`, Ansible/systemd, Kargo VM promotion stages |
+| 2 | `v1.1.0` (`34f2d97`) | Distroless + Helm + GitLab | Multi-stage `Dockerfile`, `charts/guestbook/`, `envs/*/values.yaml`, `.gitlab-ci.yml`, GitLab MRs |
+| 3 | `v1.2.0` (`d937e4e`) | Python 3.13 + Lockfiles | Python 3.13 runtime, exact pins, SHA-256 `requirements*.lock`, PEP 751 `pylock*.toml` |
+| 4 | `v1.3.0` (`da692d5`) | OSS Security & IaC CI | Checkov, Hadolint, OpenGrep, Gitleaks, Trivy CVE scan, JUnit + SARIF artifacts |
+| 5 | `v1.4.0` (`33a66a8`) | CI Self-Compliance | `glsec` + `gitlab-compliance` BDD checks on `.gitlab-ci.yml` |
+| 6 | `v1.5.0` (`dc3db44`) | Hardened Image Catalogs | `dhi.io/python:3.13`, `cgr.dev/chainguard/*` CI tooling, portable `trivy-junit.tpl` |
+| 7 | `v1.6.0` (`5ca00c0`) | Trusted-Registry Enforcement | `compliance/trusted-registries.yaml` + `scripts/check_trusted_registries.py` (JUnit + SARIF) |
+| 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs + `evolution.md` |
