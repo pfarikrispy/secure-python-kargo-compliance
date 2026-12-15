@@ -5,6 +5,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
+### Added
+- Keyless Cosign image signing and CycloneDX SBOM attestation (`release:sign-and-attest` via GitLab OIDC) plus Kyverno `ClusterPolicy` (`compliance/kyverno-verify-images.yaml`).
+- SCA & OSS license scanning (`sca:trivy-fs`) publishing JUnit and SARIF artifacts.
+- `NetworkPolicy` (`charts/guestbook/templates/networkpolicy.yaml`), `PodDisruptionBudget` (`charts/guestbook/templates/pdb.yaml`), and `topologySpreadConstraints` in `deployment.yaml`.
+- Commented-out `.gitlab/CODEOWNERS` and `renovate.json` (`pinDigests: true`).
+- Application security headers (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), CSRF double-submit protection on `POST /entries`, `16 KiB` body cap, and sliding-window rate limiting (`429` + `Retry-After`) with unit tests.
+
+### Changed
+- Pinned all CI job images to live, verified `@sha256:` digests; removed unpinned runtime `pip install` in `ci:gitlab-compliance`.
+- Enabled all Checkov checks with zero skips (including `CKV_K8S_43` image digest pinning).
+- Standardized all environments (`dev`, `staging`, `prod`) to `replicaCount: 1` with create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`).
+
 ## [1.7.0] - 2026-12-15
 
 ### Added
