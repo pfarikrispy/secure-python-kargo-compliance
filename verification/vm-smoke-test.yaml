@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: vm-smoke-test
+  namespace: guestbook-vm
+spec:
+  args:
+    - name: target-url
+  metrics:
+    - name: staging-vm-healthz
+      count: 3
+      interval: 15s
+      failureLimit: 0
+      successCondition: result == "ok"
+      provider:
+        web:
+          url: "{{ args.target-url }}/healthz"
+          jsonPath: "{$.status}"
+
+    - name: staging-api-read-check
+      count: 2
+      interval: 15s
+      failureLimit: 0
+      successCondition: result != nil
+      provider:
+        web:
+          url: "{{ args.target-url }}/api/entries"
+          jsonPath: "{$.entries}"

@@ -1,0 +1,60 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Only Freight verified in staging is eligible for production VMs
+        stages:
+          - staging
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://github.com/example-org/guestbook-app.git
+        - name: appURL
+          value: https://guestbook.example.com
+      steps:
+        # Opens a change-controlled PR modifying envs/prod/release.yaml, waits for
+        # approval & merge, triggers canary-rolling VM deploy, and verifies /version.
+        - task:
+            kind: PromotionTask
+            name: promote-vm-via-pr
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: env
+              value: prod
+            - name: appURL
+              value: ${{ vars.appURL }}
+            - name: prLabel
+              value: change-approval-required
+
+        # Post a production release notification after VMs report the new version
+        - uses: http
+          as: notify-release
+          config:
+            method: POST
+            url: ${{ secret('release-notifications').webhookURL }}
+            headers:
+              - name: Content-Type
+                value: application/json
+            body: |
+              {
+                "text": "Guestbook ${{ commitFrom(vars.appRepoURL).Tag }} promoted to prod VMs (${{ vars.appURL }})"
+              }
+            successExpression: response.status >= 200 && response.status < 300
+
+  # Sustained production health verification across the VM fleet
+  verification:
+    analysisTemplates:
+      - name: vm-prod-verification
+    args:
+      - name: target-url
+        value: https://guestbook.example.com

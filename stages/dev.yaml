@@ -1,0 +1,42 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Entry stage: receives new SemVer Freight directly from the Warehouse
+        # (auto-promoted via ProjectConfig).
+        direct: true
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://github.com/example-org/guestbook-app.git
+        - name: appURL
+          value: https://guestbook-dev.example.com
+      steps:
+        # Fast direct commit to envs/dev/release.yaml -> VM deploy -> /version poll
+        - task:
+            kind: PromotionTask
+            name: promote-vm-direct
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: env
+              value: dev
+            - name: appURL
+              value: ${{ vars.appURL }}
+
+  # Post-promotion verification against the dev cloud VM
+  verification:
+    analysisTemplates:
+      - name: vm-health-check
+    args:
+      - name: target-url
+        value: https://guestbook-dev.example.com

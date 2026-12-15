@@ -1,0 +1,18 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: guestbook-app-warehouse
+  namespace: guestbook-vm
+spec:
+  interval: 5m0s
+  freightCreationPolicy: Automatic
+  subscriptions:
+    - git:
+        # Replace with your actual remote URL for guestbook-app
+        repoURL: https://github.com/example-org/guestbook-app.git
+        # Subscribe to SemVer release tags (e.g. v1.0.0, v1.1.0).
+        # Using SemVer tags prevents Kargo's own commits to envs/*/release.yaml
+        # on main from creating recursive Freight.
+        commitSelectionStrategy: SemVer
+        strictSemvers: true
+        semverConstraint: ">=1.0.0"

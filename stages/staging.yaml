@@ -1,0 +1,45 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: staging
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Only Freight verified in dev is eligible for staging
+        stages:
+          - dev
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://github.com/example-org/guestbook-app.git
+        - name: appURL
+          value: https://guestbook-staging.example.com
+      steps:
+        # Opens a PR modifying envs/staging/release.yaml, waits for merge,
+        # triggers rolling VM deploy, and waits for /version convergence.
+        - task:
+            kind: PromotionTask
+            name: promote-vm-via-pr
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: env
+              value: staging
+            - name: appURL
+              value: ${{ vars.appURL }}
+            - name: prLabel
+              value: kargo-staging-promotion
+
+  # Runs health + API smoke test against staging VMs before Freight can advance to prod
+  verification:
+    analysisTemplates:
+      - name: vm-smoke-test
+    args:
+      - name: target-url
+        value: https://guestbook-staging.example.com

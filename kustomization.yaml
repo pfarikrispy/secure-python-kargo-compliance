@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - project.yaml
+  - warehouse.yaml
+  - promotion-tasks/promote-vm-direct.yaml
+  - promotion-tasks/promote-vm-via-pr.yaml
+  - verification/vm-health-check.yaml
+  - verification/vm-smoke-test.yaml
+  - verification/vm-prod-verification.yaml
+  - stages/dev.yaml
+  - stages/staging.yaml
+  - stages/prod.yaml

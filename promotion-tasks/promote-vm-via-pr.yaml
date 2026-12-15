@@ -1,0 +1,121 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote-vm-via-pr
+  namespace: guestbook-vm
+spec:
+  vars:
+    - name: appRepoURL
+      value: https://github.com/example-org/guestbook-app.git
+    - name: targetBranch
+      value: main
+    - name: env
+    - name: appURL
+    - name: prLabel
+      value: kargo-promotion
+    - name: deployWebhookURL
+      value: https://api.github.com/repos/example-org/guestbook-app/actions/workflows/deploy-vm.yml/dispatches
+    - name: artifactBaseURL
+      value: https://artifacts.example.com/guestbook
+
+  steps:
+    # 1. Clone guestbook-app on main
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.appRepoURL }}
+        checkout:
+          - branch: ${{ vars.targetBranch }}
+            path: ./repo
+
+    # 2. Update only the target environment folder (envs/<env>/release.yaml)
+    - uses: yaml-update
+      as: update-release
+      config:
+        path: ./repo/envs/${{ vars.env }}/release.yaml
+        updates:
+          - key: app.version
+            value: ${{ commitFrom(vars.appRepoURL).Tag }}
+          - key: app.commit
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+          - key: app.package_url
+            value: ${{ vars.artifactBaseURL }}/guestbook-app-${{ commitFrom(vars.appRepoURL).Tag }}.tar.gz
+
+    # 3. Commit the environment folder change
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./repo
+        message: "chore(${{ vars.env }}): promote guestbook-app to ${{ commitFrom(vars.appRepoURL).Tag }}"
+
+    # 4. Push to a Kargo-generated promotion branch
+    - uses: git-push
+      as: push
+      config:
+        path: ./repo
+        generateTargetBranch: true
+
+    # 5. Open a Pull Request targeting main for human review / change control
+    - uses: git-open-pr
+      as: open-pr
+      config:
+        repoURL: ${{ vars.appRepoURL }}
+        sourceBranch: ${{ task.outputs['push'].branch }}
+        targetBranch: ${{ vars.targetBranch }}
+        title: "Promote guestbook-app ${{ commitFrom(vars.appRepoURL).Tag }} to ${{ vars.env }} VMs"
+        description: |
+          Automated Kargo promotion updating `envs/${{ vars.env }}/release.yaml`.
+
+          - **Environment:** `${{ vars.env }}`
+          - **Version:** `${{ commitFrom(vars.appRepoURL).Tag }}`
+          - **Commit:** `${{ commitFrom(vars.appRepoURL).ID }}`
+          - **Target:** Cloud Compute Instances (non-Kubernetes)
+
+          Merging this PR triggers the VM deployment rollout and Kargo verification checks.
+        labels:
+          - ${{ vars.prLabel }}
+          - env:${{ vars.env }}
+
+    # 6. Wait for the PR to be approved and merged into main
+    - uses: git-wait-for-pr
+      as: wait-pr
+      config:
+        repoURL: ${{ vars.appRepoURL }}
+        prNumber: ${{ task.outputs['open-pr'].pr.id }}
+        pollInterval: 30s
+
+    # 7. Trigger cloud VM deployment pipeline after PR merge
+    - uses: http
+      as: trigger-vm-deploy
+      config:
+        method: POST
+        url: ${{ vars.deployWebhookURL }}
+        headers:
+          - name: Accept
+            value: application/vnd.github+json
+          - name: Authorization
+            value: Bearer ${{ secret('vm-deployer-creds').token }}
+          - name: Content-Type
+            value: application/json
+        body: |
+          {
+            "ref": "${{ vars.targetBranch }}",
+            "inputs": {
+              "environment": "${{ vars.env }}",
+              "version": "${{ commitFrom(vars.appRepoURL).Tag }}",
+              "commit": "${{ commitFrom(vars.appRepoURL).ID }}"
+            }
+          }
+        successExpression: response.status >= 200 && response.status < 300
+
+    # 8. Poll the VM fleet /version endpoint until the new release is serving traffic
+    - uses: http
+      as: wait-for-vm-version
+      retry:
+        timeout: 15m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/version
+        pollInterval: 20s
+        successExpression: >-
+          response.status == 200 &&
+          response.body.version == commitFrom(vars.appRepoURL).Tag
