@@ -1,0 +1,12 @@
+# Checkov IaC security configuration for kargo-promotion-config
+directory:
+  - .
+framework:
+  - kubernetes
+  - kustomize
+  - gitlab_ci
+skip-path:
+  - credentials/secrets.example.yaml
+compact: true
+quiet: false
+soft-fail: false
