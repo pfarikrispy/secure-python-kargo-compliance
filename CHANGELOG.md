@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-15
+
+### Changed
+- Updated `README.md`, `evolution.md`, and workspace `README.md` with full `v2.0.0` documentation (digest pinning, Cosign/SBOM/Kyverno, SCA/licenses, `NetworkPolicy`/`PDB`/`topologySpreadConstraints`, commented `CODEOWNERS`, Renovate, CSRF, security headers, and rate limiting).
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

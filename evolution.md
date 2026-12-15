@@ -322,6 +322,61 @@ kargo-promotion-config/
 
 ---
 
+## Iteration 10 — Full Supply-Chain, K8s & App Hardening (`v2.0.0` / `v2.0.1`)
+
+**Goal:** Pin all CI & Helm images by live `@sha256` digest, add Cosign keyless signing + CycloneDX SBOM attestation + Kyverno admission policy, add SCA/license scanning, add `NetworkPolicy`/`PDB`/`topologySpreadConstraints` with single-replica create-before-destroy rollouts, add commented `CODEOWNERS` & `renovate.json`, and harden `app/main.py` with security headers, CSRF protection, and rate limiting.
+
+### `guestbook-app/` (`acb3456` → `v2.0.0` / `v2.0.1`)
+```text
+guestbook-app/
+├── .checkov.yaml                        [M]
+├── .gitlab/
+│   └── CODEOWNERS                       [A]
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── evolution.md                         [M]
+├── pyproject.toml                       [M]
+├── renovate.json                        [A]
+├── app/
+│   └── main.py                          [M]
+├── charts/
+│   └── guestbook/
+│       ├── Chart.yaml                   [M]
+│       ├── values.yaml                  [M]
+│       └── templates/
+│           ├── deployment.yaml          [M]
+│           ├── networkpolicy.yaml       [A]
+│           └── pdb.yaml                 [A]
+├── compliance/
+│   ├── kyverno-verify-images.yaml       [A]
+│   └── trusted-registries.yaml          [M]
+├── envs/
+│   ├── dev/values.yaml                  [M]
+│   ├── staging/values.yaml              [M]
+│   └── prod/values.yaml                 [M]
+└── tests/
+    └── test_app.py                      [M]
+```
+
+### Companion `kargo-promotion-config/` (`faf9beb` → `v2.0.0` / `v2.0.1`)
+```text
+kargo-promotion-config/
+├── .gitlab/
+│   └── CODEOWNERS                       [A]
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── renovate.json                        [A]
+├── compliance/
+│   └── trusted-registries.yaml          [M]
+└── promotion-tasks/
+    ├── promote-helm-direct.yaml         [M]
+    └── promote-helm-via-mr.yaml         [M]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -334,4 +389,5 @@ kargo-promotion-config/
 | 6 | `v1.5.0` (`dc3db44`) | Hardened Image Catalogs | `dhi.io/python:3.13`, `cgr.dev/chainguard/*` CI tooling, portable `trivy-junit.tpl` |
 | 7 | `v1.6.0` (`5ca00c0`) | Trusted-Registry Enforcement | `compliance/trusted-registries.yaml` + `scripts/check_trusted_registries.py` (JUnit + SARIF) |
 | 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs, `evolution.md`, `CHANGELOG.md` |
-| 9 | `v1.7.0` | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |
+| 9 | `v1.7.0` (`3b790ee`) | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |
+| 10 | `v2.0.0` / `v2.0.1` | Full Hardening & Docs | Digest pinning, Cosign/SBOM/Kyverno, SCA, NetworkPolicy/PDB/spread, CODEOWNERS, CSRF & rate limits |
