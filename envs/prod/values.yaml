@@ -1,10 +1,11 @@
 # Managed by Akuity Kargo (updated via approval-gated GitLab Merge Request -> main)
 namespace: guestbook-prod
-replicaCount: 4
+replicaCount: 1
 
 image:
   repository: registry.gitlab.com/example-group/guestbook-app
   tag: "v1.0.0"
+  digest: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 gunicorn:
   workers: 4

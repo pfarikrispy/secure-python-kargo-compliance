@@ -1,15 +1,20 @@
-"""Guestbook Python web application deployed to cloud VMs."""
+"""Guestbook Python web application with security headers, CSRF protection, and rate limiting."""
 
 from __future__ import annotations
 
+import hmac
 import os
+import secrets
 import sqlite3
+import threading
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
-from flask import Flask, jsonify, render_template_string, request
+from flask import Flask, jsonify, make_response, render_template_string, request
 
 HTML_TEMPLATE = """<!doctype html>
 <html lang="en">
@@ -33,6 +38,7 @@ HTML_TEMPLATE = """<!doctype html>
     <span class="badge">{{ env }} &middot; {{ version }}</span>
   </header>
   <form method="post" action="/entries">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="text" name="author" placeholder="Your name" required maxlength="80">
     <textarea name="message" placeholder="Leave a message..." required rows="3" maxlength="500"></textarea>
     <button type="submit">Sign Guestbook</button>
@@ -51,6 +57,30 @@ HTML_TEMPLATE = """<!doctype html>
 </body>
 </html>
 """
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory per-client sliding-window rate limiter."""
+
+    def __init__(self, limit_per_window: int, window_seconds: int = 60) -> None:
+        self.limit = max(1, limit_per_window)
+        self.window = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def check(self, key: str) -> tuple[bool, int, int]:
+        now = time.monotonic()
+        cutoff = now - self.window
+        with self._lock:
+            bucket = self._hits[key]
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= self.limit:
+                retry_after = max(1, int(self.window - (now - bucket[0])) + 1)
+                return False, 0, retry_after
+            bucket.append(now)
+            remaining = max(0, self.limit - len(bucket))
+            return True, remaining, 0
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -80,33 +110,100 @@ def create_app(env_dir: str | Path | None = None) -> Flask:
         "GUESTBOOK_DB_PATH",
         app_cfg.get("db_path", str(base_dir / f"guestbook-{env_name}.db")),
     )
+    app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("GUESTBOOK_MAX_CONTENT_LENGTH", str(16 * 1024)))
+    app.config["CSRF_COOKIE_NAME"] = "guestbook_csrf"
+
+    rate_limit = int(os.getenv("GUESTBOOK_RATE_LIMIT_PER_MIN", "30"))
+    limiter = SlidingWindowRateLimiter(limit_per_window=rate_limit, window_seconds=60)
 
     _init_db(app.config["DB_PATH"])
+
+    def _client_key() -> str:
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return forwarded or request.remote_addr or "unknown"
+
+    def _enforce_rate_limit():
+        allowed, remaining, retry_after = limiter.check(_client_key())
+        if not allowed:
+            resp = jsonify({"error": "rate limit exceeded", "retry_after": retry_after})
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(retry_after)
+            resp.headers["X-RateLimit-Limit"] = str(limiter.limit)
+            resp.headers["X-RateLimit-Remaining"] = "0"
+            return resp
+        return None
+
+    def _get_or_create_csrf_token() -> str:
+        existing = request.cookies.get(app.config["CSRF_COOKIE_NAME"])
+        if existing and len(existing) >= 32:
+            return existing
+        return secrets.token_urlsafe(32)
+
+    def _validate_csrf() -> bool:
+        cookie_token = request.cookies.get(app.config["CSRF_COOKIE_NAME"], "")
+        submitted = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
+        if not cookie_token or not submitted:
+            return False
+        return hmac.compare_digest(cookie_token, submitted)
+
+    @app.after_request
+    def _set_security_headers(response):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        response.headers.setdefault("X-RateLimit-Limit", str(limiter.limit))
+        return response
 
     @app.get("/")
     def index():
         entries = _list_entries(app.config["DB_PATH"])
-        return render_template_string(
+        csrf_token = _get_or_create_csrf_token()
+        html = render_template_string(
             HTML_TEMPLATE,
             env=app.config["ENV_NAME"],
             version=app.config["APP_VERSION"],
             entries=entries,
+            csrf_token=csrf_token,
         )
+        resp = make_response(html)
+        resp.set_cookie(
+            app.config["CSRF_COOKIE_NAME"],
+            csrf_token,
+            httponly=True,
+            samesite="Lax",
+            secure=request.is_secure,
+        )
+        return resp
 
     @app.post("/entries")
     def create_entry_form():
+        limited = _enforce_rate_limit()
+        if limited is not None:
+            return limited
+        if not _validate_csrf():
+            return jsonify({"error": "invalid or missing CSRF token"}), 403
+
         author = (request.form.get("author") or "").strip()
         message = (request.form.get("message") or "").strip()
         if not author or not message:
             return jsonify({"error": "author and message are required"}), 400
         _add_entry(app.config["DB_PATH"], author, message)
         entries = _list_entries(app.config["DB_PATH"])
-        return render_template_string(
+        csrf_token = _get_or_create_csrf_token()
+        html = render_template_string(
             HTML_TEMPLATE,
             env=app.config["ENV_NAME"],
             version=app.config["APP_VERSION"],
             entries=entries,
-        ), 201
+            csrf_token=csrf_token,
+        )
+        return make_response(html, 201)
 
     @app.get("/api/entries")
     def api_list_entries():
@@ -114,6 +211,9 @@ def create_app(env_dir: str | Path | None = None) -> Flask:
 
     @app.post("/api/entries")
     def api_create_entry():
+        limited = _enforce_rate_limit()
+        if limited is not None:
+            return limited
         payload = request.get_json(silent=True) or {}
         author = str(payload.get("author", "")).strip()
         message = str(payload.get("message", "")).strip()
@@ -124,7 +224,6 @@ def create_app(env_dir: str | Path | None = None) -> Flask:
 
     @app.get("/healthz")
     def healthz():
-        # Verify SQLite storage is reachable on the VM
         try:
             with sqlite3.connect(app.config["DB_PATH"]) as conn:
                 conn.execute("SELECT 1")

@@ -1,4 +1,5 @@
 # Checkov IaC security configuration for guestbook-app
+# All checks enabled (including CKV_K8S_43 image digest pinning)
 directory:
   - .
 framework:
@@ -6,9 +7,6 @@ framework:
   - helm
   - ansible
   - gitlab_ci
-skip-check:
-  # Kargo promotes immutable SemVer tags (image.digest is also supported when pinning by digest)
-  - CKV_K8S_43
 compact: true
 quiet: false
 soft-fail: false
