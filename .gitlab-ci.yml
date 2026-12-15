@@ -23,7 +23,7 @@ variables:
 # Stage: lint
 # ==============================================================================
 
-# 1. Lint Dockerfile with Hadolint (outputs SARIF + JUnit)
+# 1. Lint all Dockerfiles (Dockerfile, Dockerfile.*, *.Dockerfile) with Hadolint (SARIF + JUnit)
 #    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 lint:hadolint:
   stage: lint
@@ -36,7 +36,8 @@ lint:hadolint:
   script:
     - |
       set +e
-      hadolint --config .hadolint.yaml --format sarif Dockerfile > "${REPORTS_DIR}/hadolint.sarif"
+      DOCKERFILES=$(find . -type f \( -iname "Dockerfile" -o -iname "Dockerfile.*" -o -iname "*.Dockerfile" \) -not -path "./.git/*")
+      hadolint --config .hadolint.yaml --format sarif ${DOCKERFILES} > "${REPORTS_DIR}/hadolint.sarif"
       HADOLINT_EXIT=$?
       set -e
       python3 scripts/sarif_to_junit.py "${REPORTS_DIR}/hadolint.sarif" "${REPORTS_DIR}/hadolint-junit.xml" "hadolint"
@@ -49,6 +50,28 @@ lint:hadolint:
       - "${REPORTS_DIR}/hadolint-junit.xml"
     reports:
       junit: "${REPORTS_DIR}/hadolint-junit.xml"
+
+# 1b. Enforce @sha256 digest pinning across all Dockerfiles (Dockerfile, Dockerfile.*, *.Dockerfile)
+lint:dockerfile-digests:
+  stage: lint
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - python3 scripts/check_dockerfile_digests.py \
+        "${REPORTS_DIR}/dockerfile-digests-junit.xml" \
+        "${REPORTS_DIR}/dockerfile-digests.sarif"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/dockerfile-digests.sarif"
+      - "${REPORTS_DIR}/dockerfile-digests-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/dockerfile-digests-junit.xml"
 
 # 2. Lint Helm chart and validate rendering for all folder-based environments (Chainguard hardened)
 lint:helm:

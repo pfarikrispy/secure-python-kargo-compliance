@@ -41,14 +41,13 @@ pytest -v
 GUESTBOOK_ENV=dev guestbook
 ```
 
-## Hardened Container Image (`dhi.io`)
+## Hardened Container Image (`cgr.dev` / Digest-Pinned)
 
-`Dockerfile` uses a two-stage build with Docker Hardened Images:
-- **Builder**: `dhi.io/python:3.13-dev` (installs hash-verified packages from `requirements.lock`)
-- **Runtime**: `dhi.io/python:3.13` (non-root UID `65532`, no shell or package manager, SLSA L3 provenance + SBOM + VEX, Python-native `HEALTHCHECK`)
+`Dockerfile` uses a two-stage build with digest-pinned Chainguard hardened Python images (no mutable tags):
+- **Builder**: `cgr.dev/chainguard/python@sha256:debc96ce...` (`latest-dev`, Python 3.13 — installs hash-verified packages from `requirements.lock`)
+- **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker login dhi.io
 docker build -t registry.gitlab.com/example-group/guestbook-app:v2.0.1 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
   registry.gitlab.com/example-group/guestbook-app:v2.0.1
@@ -77,7 +76,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
-| `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.12.0-debian@sha256:...` *(fallback)* | Lints `Dockerfile` (`.hadolint.yaml`) → `hadolint.{sarif,-junit.xml}` |
+| `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.12.0-debian@sha256:...` *(fallback)* | Lints all Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) → `hadolint.{sarif,-junit.xml}` |
+| `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
 | `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:latest@sha256:...` *(fallback)* | Scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
