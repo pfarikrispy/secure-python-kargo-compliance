@@ -1,10 +1,10 @@
 __pycache__/
-*.py[cod]
+.DS_Store
 .pytest_cache/
 .venv/
-venv/
-dist/
-build/
-*.egg-info/
 *.db
-.DS_Store
+*.egg-info/
+*.py[cod]
+build/
+dist/
+venv/
