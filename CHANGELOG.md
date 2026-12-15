@@ -1,0 +1,76 @@
+# Changelog
+
+All notable changes to `guestbook-app` are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Chronological project evolution file tree in `evolution.md`.
+- `CHANGELOG.md` tracking all releases and milestones.
+
+### Changed
+- Updated `README.md` with full documentation covering Python 3.13, lockfiles, `dhi.io`/`cgr.dev` hardened images, OSS security/linting jobs, and compliance checks.
+
+## [1.6.0] - 2026-12-15
+
+### Added
+- Trusted hardened registry policy (`compliance/trusted-registries.yaml`) prioritizing `dhi.io/`, `cgr.dev/`, and `registry.gitlab.com/` with documented fallback exceptions.
+- Automated trusted-registry compliance checker (`scripts/check_trusted_registries.py`) emitting JUnit XML (`reports/trusted-registries-junit.xml`) and SARIF 2.1.0 (`reports/trusted-registries.sarif`).
+- BDD trusted-registry scenario in `compliance/gitlab-ci.feature`.
+
+### Changed
+- Wired trusted-registry compliance checks and artifacts into the `ci:gitlab-compliance` GitLab CI job.
+
+## [1.5.0] - 2026-12-15
+
+### Added
+- Portable Trivy JUnit XML template (`scripts/trivy-junit.tpl`) compatible with hardened Trivy container images.
+
+### Changed
+- Migrated `Dockerfile` to Docker Hardened Images (`dhi.io/python:3.13-dev` → `dhi.io/python:3.13`, non-root UID `65532`, SLSA L3 provenance + SBOM + VEX).
+- Prioritized `dhi.io` and `cgr.dev/chainguard/*` hardened images across `.gitlab-ci.yml` (`python`, `helm`, `kaniko`, `trivy`, `gitleaks`), falling back to `docker.io`/`ghcr.io` only where no free hardened equivalent exists.
+- Restricted `.hadolint.yaml` `trustedRegistries` to `dhi.io`, `cgr.dev`, and `registry.gitlab.com`.
+
+## [1.4.0] - 2026-12-15
+
+### Added
+- `ci-compliance` stage in `.gitlab-ci.yml` running `glsec` and `gitlab-compliance` against `.gitlab-ci.yml` itself with JUnit and SARIF artifact publishing.
+- `.glsec.yml` configuration and `compliance/gitlab-ci.feature` BDD policy definitions.
+
+## [1.3.0] - 2026-12-15
+
+### Added
+- OSS linting and security scanning in `.gitlab-ci.yml`: Hadolint, Checkov, OpenGrep, Gitleaks, and Trivy container CVE scanning (`HIGH,CRITICAL`).
+- `.checkov.yaml` and `.hadolint.yaml` configurations.
+- Stdlib report converters (`scripts/sarif_to_junit.py`, `scripts/junit_to_sarif.py`) so all CI checks publish both JUnit XML and SARIF 2.1.0 artifacts.
+
+### Changed
+- Hardened `Dockerfile` with a Python-native `HEALTHCHECK` (`CKV_DOCKER_2`).
+- Hardened `charts/guestbook/` templates and `envs/*/values.yaml` (`image.pullPolicy: Always`, `automountServiceAccountToken: false` on Pod spec, explicit non-`default` namespaces, optional `image.digest`).
+
+## [1.2.0] - 2026-12-15
+
+### Added
+- Multi-platform SHA-256 hash-locked dependency files (`requirements.lock`, `requirements-dev.lock`) and PEP 751 lockfiles (`pylock.toml`, `pylock.dev.toml`).
+
+### Changed
+- Upgraded Python runtime and container base from Python 3.11 to Python 3.13 (`pyproject.toml`, `Dockerfile`, `.gitlab-ci.yml`, `deploy/ansible/deploy.yml`).
+- Pinned direct dependencies (`Flask==3.1.3`, `PyYAML==6.0.5`, `gunicorn==23.0.0`, `pytest==8.4.2`) and enforced `--no-deps --require-hashes` installs.
+
+## [1.1.0] - 2026-12-15
+
+### Added
+- Multi-stage distroless `Dockerfile` and `.dockerignore`.
+- Hardened Helm chart (`charts/guestbook/`) and folder-based Helm values (`envs/dev/values.yaml`, `envs/staging/values.yaml`, `envs/prod/values.yaml`).
+- GitLab CI pipeline (`.gitlab-ci.yml`) with `pytest`, `helm lint`/`template`, rootless Kaniko image builds, and triggered `helm upgrade --install --atomic` deployments.
+
+### Removed
+- GitHub Actions workflow (`.github/workflows/deploy-vm.yml`) following migration to GitLab.
+
+## [1.0.0] - 2026-12-15
+
+### Added
+- Initial Python/Flask Guestbook web application (`app/main.py`, `tests/test_app.py`) with `/`, `/api/entries`, `/healthz`, and `/version` endpoints.
+- Folder-based environment separation on `main` (`envs/dev/`, `envs/staging/`, `envs/prod/`).
+- Cloud VM deployment assets (`deploy/ansible/deploy.yml`, `deploy/systemd/guestbook.service`, `deploy/scripts/deploy-vm.sh`).
