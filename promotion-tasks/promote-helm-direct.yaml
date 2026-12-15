@@ -26,6 +26,8 @@ spec:
         queryParams:
           - name: sha
             value: ${{ commitFrom(vars.appRepoURL).ID }}
+          - name: ref
+            value: ${{ commitFrom(vars.appRepoURL).Tag }}
           - name: status
             value: success
         headers:
@@ -49,6 +51,8 @@ spec:
         updates:
           - key: image.tag
             value: ${{ imageFrom(vars.imageRepo).Tag }}
+          - key: image.digest
+            value: ${{ imageFrom(vars.imageRepo).Digest }}
           - key: env.GUESTBOOK_VERSION
             value: ${{ imageFrom(vars.imageRepo).Tag }}
           - key: env.GUESTBOOK_COMMIT
