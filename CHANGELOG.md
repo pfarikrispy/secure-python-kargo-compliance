@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
+### Added
+- Commented-out `.gitlab/CODEOWNERS` and `renovate.json` (`pinDigests: true`).
+- Image digest pinning (`image.digest`) in `promote-helm-direct.yaml` and `promote-helm-via-mr.yaml`.
+- Tag-filtered `verify-ci-passed` GitLab Pipelines API gate (`ref=${{ commitFrom(vars.appRepoURL).Tag }}`).
+
+### Changed
+- Pinned all CI job images in `.gitlab-ci.yml` to live, verified `@sha256:` digests (using public `cgr.dev/chainguard/kubectl` and `cgr.dev/chainguard/python`, with documented digest-pinned fallbacks).
+- Removed unpinned runtime `pip install` in `ci:gitlab-compliance`.
+
 ### Added
 - Explicit `verify-ci-passed` HTTP gate at the start of `promote-helm-direct` and `promote-helm-via-mr` verifying a passing GitLab CI pipeline for the Freight commit via GitLab's Pipelines API before promoting.
 - `CHANGELOG.md` tracking all Kargo pipeline and CI compliance changes.
