@@ -132,7 +132,7 @@ ci:glsec:
     reports:
       junit: "${REPORTS_DIR}/glsec-junit.xml"
 
-# 6. BDD policy & compliance check of .gitlab-ci.yml with gitlab-compliance (dhi.io Python)
+# 6. BDD policy & trusted-registry compliance check of .gitlab-ci.yml (dhi.io Python)
 ci:gitlab-compliance:
   stage: ci-compliance
   image: dhi.io/python:3.13-dev
@@ -145,16 +145,26 @@ ci:gitlab-compliance:
       set +e
       gitlab-compliance -f compliance/ -p .gitlab-ci.yml --junit-xml "${REPORTS_DIR}/gitlab-compliance-junit.xml"
       COMPLIANCE_EXIT=$?
+      python3 scripts/check_trusted_registries.py \
+        "${REPORTS_DIR}/trusted-registries-junit.xml" \
+        "${REPORTS_DIR}/trusted-registries.sarif"
+      REGISTRY_EXIT=$?
       set -e
       if [ -f "${REPORTS_DIR}/gitlab-compliance-junit.xml" ]; then
         python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/gitlab-compliance-junit.xml" "${REPORTS_DIR}/gitlab-compliance.sarif" "gitlab-compliance"
       fi
-      exit "${COMPLIANCE_EXIT}"
+      if [ "${COMPLIANCE_EXIT}" -ne 0 ] || [ "${REGISTRY_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
   artifacts:
     when: always
     expire_in: 30 days
     paths:
       - "${REPORTS_DIR}/gitlab-compliance.sarif"
       - "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+      - "${REPORTS_DIR}/trusted-registries.sarif"
+      - "${REPORTS_DIR}/trusted-registries-junit.xml"
     reports:
-      junit: "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+      junit:
+        - "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+        - "${REPORTS_DIR}/trusted-registries-junit.xml"

@@ -8,3 +8,9 @@ Feature: GitLab CI pipeline compliance for kargo-promotion-config
     When a job is in stage "security" or "ci-compliance"
     Then it must define artifacts with when "always"
     And it must publish JUnit and SARIF reports
+
+  Scenario: Container images must come from trusted hardened registries
+    Given a GitLab CI configuration
+    When any job declares a container image
+    Then the image should originate from "dhi.io/", "cgr.dev/", or "registry.gitlab.com/"
+    And any fallback to "docker.io/", "ghcr.io/", or "gcr.io/" must be documented in "compliance/trusted-registries.yaml"
