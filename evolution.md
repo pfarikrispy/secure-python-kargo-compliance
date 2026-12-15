@@ -297,6 +297,31 @@ kargo-usecase/
 
 ---
 
+## Iteration 9 — CI-Gated SemVer Release & Kargo CI-Status Promotion Gate (`v1.7.0`)
+
+**Goal:** Require a passing CI pipeline (including Trivy CVE scan and `ci-compliance`) before publishing the SemVer image tag in GitLab CI and explicitly verify GitLab pipeline success in Kargo `PromotionTask`s before promoting.
+
+### `guestbook-app/` (`v1.7.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [A/M]
+├── README.md                            [M]
+└── evolution.md                         [M]
+```
+
+### Companion `kargo-promotion-config/`
+```text
+kargo-promotion-config/
+├── CHANGELOG.md                         [A/M]
+├── README.md                            [M]
+└── promotion-tasks/
+    ├── promote-helm-direct.yaml         [M]
+    └── promote-helm-via-mr.yaml         [M]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -308,4 +333,5 @@ kargo-usecase/
 | 5 | `v1.4.0` (`33a66a8`) | CI Self-Compliance | `glsec` + `gitlab-compliance` BDD checks on `.gitlab-ci.yml` |
 | 6 | `v1.5.0` (`dc3db44`) | Hardened Image Catalogs | `dhi.io/python:3.13`, `cgr.dev/chainguard/*` CI tooling, portable `trivy-junit.tpl` |
 | 7 | `v1.6.0` (`5ca00c0`) | Trusted-Registry Enforcement | `compliance/trusted-registries.yaml` + `scripts/check_trusted_registries.py` (JUnit + SARIF) |
-| 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs + `evolution.md` |
+| 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs, `evolution.md`, `CHANGELOG.md` |
+| 9 | `v1.7.0` | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |

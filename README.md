@@ -74,10 +74,11 @@ All lint, security, test, CVE, and compliance jobs publish artifacts (`when: alw
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `cgr.dev/chainguard/gitleaks:latest-dev` | Scans Git history for secrets (`--redact`) → `gitleaks.{sarif,-junit.xml}` |
 | `test` | `test:python` | `dhi.io/python:3.13-dev` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
-| `package` | `build:distroless-image` | `cgr.dev/chainguard/kaniko:latest-dev` | Rootless build & push to GitLab Container Registry |
-| `container-scan` | `scan:container-cve` | `cgr.dev/chainguard/trivy:latest-dev` | Scans built image for `HIGH,CRITICAL` CVEs (`scripts/trivy-junit.tpl`) → `trivy.{sarif,-junit.xml}` |
+| `package` | `build:distroless-image` | `cgr.dev/chainguard/kaniko:latest-dev` | Rootless build & push of candidate `:$CI_COMMIT_SHORT_SHA` image |
+| `container-scan` | `scan:container-cve` | `cgr.dev/chainguard/trivy:latest-dev` | Scans candidate SHA image for `HIGH,CRITICAL` CVEs (`scripts/trivy-junit.tpl`) → `trivy.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:gitlab-compliance` | `dhi.io/python:3.13-dev` | Runs `gitlab-compliance` (`compliance/gitlab-ci.feature`) + `scripts/check_trusted_registries.py` (`compliance/trusted-registries.yaml`) → `gitlab-compliance.{sarif,-junit.xml}` + `trusted-registries.{sarif,-junit.xml}` |
+| `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
 | `deploy` | `deploy:helm` | `cgr.dev/chainguard/helm:latest-dev` | Triggered by Kargo via GitLab Pipeline Trigger API (`helm upgrade --install --atomic`) |
 
 ### Running Compliance Checks Locally

@@ -5,12 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-15
+
 ### Added
-- Chronological project evolution file tree in `evolution.md`.
-- `CHANGELOG.md` tracking all releases and milestones.
+- `release:publish-semver-tag` job (`cgr.dev/chainguard/crane:latest-dev`) that promotes the candidate SHA image to `$CI_COMMIT_TAG` only after `scan:container-cve`, `ci:glsec`, and `ci:gitlab-compliance` pass, gating Kargo Warehouse Freight creation.
+- Chronological project evolution file tree in `evolution.md` and `CHANGELOG.md`.
 
 ### Changed
-- Updated `README.md` with full documentation covering Python 3.13, lockfiles, `dhi.io`/`cgr.dev` hardened images, OSS security/linting jobs, and compliance checks.
+- `build:distroless-image` now pushes only the candidate `:$CI_COMMIT_SHORT_SHA` tag; `scan:container-cve` scans the candidate SHA image before SemVer publication.
+- Updated `README.md` with full documentation covering Python 3.13, lockfiles, `dhi.io`/`cgr.dev` hardened images, OSS security/linting jobs, compliance checks, and CI release gating.
 
 ## [1.6.0] - 2026-12-15
 
