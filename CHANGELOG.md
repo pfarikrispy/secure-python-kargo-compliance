@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to `kargo-promotion-config` are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- `CHANGELOG.md` tracking all Kargo pipeline and CI compliance changes.
+- Automated trusted-registry compliance policy (`compliance/trusted-registries.yaml`) and checker (`scripts/check_trusted_registries.py`) publishing JUnit XML and SARIF 2.1.0 artifacts.
+- `ci-compliance` stage in `.gitlab-ci.yml` running `glsec` (`.glsec.yml`) and `gitlab-compliance` (`compliance/gitlab-ci.feature`, `scripts/junit_to_sarif.py`) against `.gitlab-ci.yml`.
+- GitLab CI pipeline (`.gitlab-ci.yml`, `.checkov.yaml`, `.gitignore`) running Kustomize validation, Checkov, OpenGrep, and Gitleaks with JUnit and SARIF artifact publishing.
+
+### Changed
+- Prioritized hardened container images from `dhi.io` (`dhi.io/python:3.13-dev`) and `cgr.dev` (`cgr.dev/chainguard/kustomize`, `cgr.dev/chainguard/gitleaks`) in `.gitlab-ci.yml`, falling back to `docker.io`/`ghcr.io` only where no free hardened equivalent exists.
+- Updated `README.md` with GitLab CI security, hardening, and compliance documentation.
+
+## [0.2.0] - 2026-12-15
+
+### Added
+- Helm + GitLab `PromotionTask`s (`promotion-tasks/promote-helm-direct.yaml`, `promotion-tasks/promote-helm-via-mr.yaml`) using `provider: gitlab` for Merge Requests and the GitLab Pipeline Trigger API for `deploy:helm`.
+- GitLab Container Registry image subscription (`registry.gitlab.com/example-group/guestbook-app`, `SemVer`) in `warehouse.yaml`.
+- GitLab credential templates in `credentials/secrets.example.yaml` (Project Access Token, Container Registry Deploy Token, Pipeline Trigger Token).
+
+### Changed
+- Migrated `warehouse.yaml`, `stages/{dev,staging,prod}.yaml`, and `kustomization.yaml` from GitHub/VM releases to GitLab/Helm values (`envs/<env>/values.yaml`).
+
+### Removed
+- Legacy VM-specific `PromotionTask`s (`promotion-tasks/promote-vm-direct.yaml`, `promotion-tasks/promote-vm-via-pr.yaml`).
+
+## [0.1.0] - 2026-12-15
+
+### Added
+- Initial Akuity Kargo (`kargo.akuity.io/v1alpha1`) promotion pipeline for the VM-deployed Python Guestbook app (`project.yaml`, `warehouse.yaml`, `kustomization.yaml`).
+- Reusable VM promotion tasks (`promote-vm-direct.yaml`, `promote-vm-via-pr.yaml`).
+- Environment stages (`stages/dev.yaml`, `stages/staging.yaml`, `stages/prod.yaml`) and HTTP verification `AnalysisTemplate`s (`verification/vm-health-check.yaml`, `vm-smoke-test.yaml`, `vm-prod-verification.yaml`).
