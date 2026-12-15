@@ -1,0 +1,13 @@
+.git
+.gitignore
+.gitlab-ci.yml
+.pytest_cache
+.venv
+venv
+__pycache__
+*.py[cod]
+*.db
+tests/
+charts/
+deploy/
+.DS_Store

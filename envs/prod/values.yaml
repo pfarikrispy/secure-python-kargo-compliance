@@ -1,0 +1,42 @@
+# Managed by Akuity Kargo (updated via approval-gated GitLab Merge Request -> main)
+replicaCount: 4
+
+image:
+  repository: registry.gitlab.com/example-group/guestbook-app
+  tag: "v1.0.0"
+
+gunicorn:
+  workers: 4
+  logLevel: warning
+
+env:
+  GUESTBOOK_ENV: prod
+  GUESTBOOK_VERSION: "v1.0.0"
+  GUESTBOOK_COMMIT: "initial"
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: guestbook.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: guestbook-prod-tls
+      hosts:
+        - guestbook.example.com
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+persistence:
+  enabled: true
+  size: 10Gi
