@@ -1,6 +1,6 @@
 # Guestbook Python App (Distroless Container + Helm + GitLab CI)
 
-A Python 3.13 / Flask Guestbook web application hosted on **GitLab**, packaged as a minimal **distroless** container image (`gcr.io/distroless/python3-debian13:nonroot`), deployed via a **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
+A Python 3.13 / Flask Guestbook web application hosted on **GitLab**, packaged as a minimal **Docker Hardened Image** (`dhi.io/python:3.13`, non-root, SLSA L3 + SBOM + VEX), deployed via a **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
 
 > The legacy cloud VM deployment scripts (`deploy/` and `envs/*/release.yaml`, `config.yaml`, `inventory.ini`) are preserved for historical reference from before the team's CKAD containerization milestone.
 
@@ -33,7 +33,7 @@ docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
 
 Security hardening (CKAD best practices):
 - Non-root runtime user (`nonroot`, UID `65532`)
-- No shell or package manager in the final image (`gcr.io/distroless/python3-debian13:nonroot`, Python 3.13)
+- No shell or package manager in the final image (`dhi.io/python:3.13`, Python 3.13, SLSA L3 provenance + SBOM + VEX)
 - Reproducible, hash-verified dependency installs from `requirements.lock` (`pip install --no-deps --require-hashes`)
 - PEP 751 lockfiles (`pylock.toml`, `pylock.dev.toml`) and multi-platform hash-locked requirements (`requirements.lock`, `requirements-dev.lock`)
 - Read-only root filesystem with `emptyDir` / PVC mounts in Helm (`charts/guestbook/templates/deployment.yaml`)

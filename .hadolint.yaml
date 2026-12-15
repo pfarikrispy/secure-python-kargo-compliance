@@ -1,6 +1,7 @@
 # Hadolint configuration for guestbook-app Dockerfile
+# Prioritize Docker Hardened Images (dhi.io) and Chainguard (cgr.dev)
 failure-threshold: warning
 trustedRegistries:
-  - docker.io
-  - gcr.io
+  - dhi.io
+  - cgr.dev
   - registry.gitlab.com

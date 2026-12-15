@@ -23,10 +23,11 @@ variables:
 # ==============================================================================
 
 # 1. Lint Dockerfile with Hadolint (outputs SARIF + JUnit)
+#    Fallback to docker.io: no free equivalent in dhi.io or cgr.dev
 lint:hadolint:
   stage: lint
   image:
-    name: hadolint/hadolint:v2.12.0-debian
+    name: docker.io/hadolint/hadolint:v2.12.0-debian
     entrypoint: [""]
   <<: *default_rules
   before_script:
@@ -51,7 +52,9 @@ lint:hadolint:
 # 2. Lint Helm chart and validate rendering for all folder-based environments
 lint:helm:
   stage: lint
-  image: alpine/helm:3.16
+  image:
+    name: cgr.dev/chainguard/helm:latest-dev
+    entrypoint: [""]
   <<: *default_rules
   script:
     - helm lint "${HELM_CHART_PATH}"
@@ -64,10 +67,11 @@ lint:helm:
 # ==============================================================================
 
 # 3. IaC security & compliance scan with Checkov (Dockerfile, Helm, Ansible, GitLab CI)
+#    Fallback to docker.io: no free equivalent in dhi.io or cgr.dev
 iac:checkov:
   stage: security
   image:
-    name: bridgecrew/checkov:3.2.350
+    name: docker.io/bridgecrew/checkov:3.2.350
     entrypoint: [""]
   <<: *default_rules
   before_script:
@@ -87,10 +91,11 @@ iac:checkov:
       junit: "${REPORTS_DIR}/checkov-junit.xml"
 
 # 4. SAST scan with OpenGrep (Python app, YAML, CI)
+#    Fallback to docker.io: no free equivalent in dhi.io or cgr.dev
 sast:opengrep:
   stage: security
   image:
-    name: wollomatic/opengrep:latest
+    name: docker.io/wollomatic/opengrep:latest
     entrypoint: [""]
   <<: *default_rules
   before_script:
@@ -111,11 +116,11 @@ sast:opengrep:
     reports:
       junit: "${REPORTS_DIR}/opengrep-junit.xml"
 
-# 5. Secret detection with Gitleaks
+# 5. Secret detection with Gitleaks (Chainguard hardened image)
 secrets:gitleaks:
   stage: security
   image:
-    name: zricethezav/gitleaks:v8.24.2
+    name: cgr.dev/chainguard/gitleaks:latest-dev
     entrypoint: [""]
   variables:
     GIT_DEPTH: 0
@@ -146,10 +151,10 @@ secrets:gitleaks:
 # Stage: test
 # ==============================================================================
 
-# 6. Run Python 3.13 unit tests with hash-locked dependencies (JUnit + SARIF)
+# 6. Run Python 3.13 unit tests with hash-locked dependencies (dhi.io hardened Python)
 test:python:
   stage: test
-  image: python:3.13-slim-trixie
+  image: dhi.io/python:3.13-dev
   <<: *default_rules
   before_script:
     - mkdir -p "${REPORTS_DIR}"
@@ -176,11 +181,11 @@ test:python:
 # Stage: package
 # ==============================================================================
 
-# 7. Build and push minimal Python 3.13 distroless image to GitLab Container Registry
+# 7. Build and push minimal Python 3.13 hardened image to GitLab Container Registry
 build:distroless-image:
   stage: package
   image:
-    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    name: cgr.dev/chainguard/kaniko:latest-dev
     entrypoint: [""]
   <<: *default_rules
   script:
@@ -200,11 +205,11 @@ build:distroless-image:
 # Stage: container-scan
 # ==============================================================================
 
-# 8. Scan the built distroless container image for CVEs with Trivy (JUnit + SARIF)
+# 8. Scan the built hardened container image for CVEs with Trivy (Chainguard hardened image)
 scan:container-cve:
   stage: container-scan
   image:
-    name: aquasec/trivy:0.58.2
+    name: cgr.dev/chainguard/trivy:latest-dev
     entrypoint: [""]
   needs:
     - job: build:distroless-image
@@ -229,7 +234,7 @@ scan:container-cve:
         --ignore-unfixed \
         --exit-code 1 \
         --format template \
-        --template "@/contrib/junit.tpl" \
+        --template "@scripts/trivy-junit.tpl" \
         --output "${REPORTS_DIR}/trivy-junit.xml" \
         "${TARGET_IMAGE}"
       TRIVY_EXIT=$?
@@ -249,6 +254,7 @@ scan:container-cve:
 # ==============================================================================
 
 # 9. Static security scan of .gitlab-ci.yml with glsec (JUnit + SARIF)
+#    Fallback to ghcr.io: no free equivalent in dhi.io or cgr.dev
 ci:glsec:
   stage: ci-compliance
   image:
@@ -277,10 +283,10 @@ ci:glsec:
     reports:
       junit: "${REPORTS_DIR}/glsec-junit.xml"
 
-# 10. BDD policy & compliance check of .gitlab-ci.yml with gitlab-compliance (JUnit + SARIF)
+# 10. BDD policy & compliance check of .gitlab-ci.yml with gitlab-compliance (dhi.io Python)
 ci:gitlab-compliance:
   stage: ci-compliance
-  image: python:3.13-slim-trixie
+  image: dhi.io/python:3.13-dev
   <<: *default_rules
   before_script:
     - mkdir -p "${REPORTS_DIR}"
@@ -310,7 +316,9 @@ ci:gitlab-compliance:
 
 deploy:helm:
   stage: deploy
-  image: alpine/helm:3.16
+  image:
+    name: cgr.dev/chainguard/helm:latest-dev
+    entrypoint: [""]
   environment:
     name: $TARGET_ENV
   script:
