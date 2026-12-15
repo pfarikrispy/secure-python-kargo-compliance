@@ -4,6 +4,7 @@ stages:
   - test
   - package
   - container-scan
+  - ci-compliance
   - deploy
 
 variables:
@@ -242,6 +243,66 @@ scan:container-cve:
       - "${REPORTS_DIR}/trivy-junit.xml"
     reports:
       junit: "${REPORTS_DIR}/trivy-junit.xml"
+
+# ==============================================================================
+# Stage: ci-compliance (validate .gitlab-ci.yml itself with glsec & gitlab-compliance)
+# ==============================================================================
+
+# 9. Static security scan of .gitlab-ci.yml with glsec (JUnit + SARIF)
+ci:glsec:
+  stage: ci-compliance
+  image:
+    name: ghcr.io/glsec/glsec:latest
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      glsec --config .glsec.yml --format sarif .gitlab-ci.yml > "${REPORTS_DIR}/glsec.sarif"
+      SARIF_EXIT=$?
+      glsec --config .glsec.yml --format junit .gitlab-ci.yml > "${REPORTS_DIR}/glsec-junit.xml"
+      JUNIT_EXIT=$?
+      set -e
+      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/glsec.sarif"
+      - "${REPORTS_DIR}/glsec-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/glsec-junit.xml"
+
+# 10. BDD policy & compliance check of .gitlab-ci.yml with gitlab-compliance (JUnit + SARIF)
+ci:gitlab-compliance:
+  stage: ci-compliance
+  image: python:3.13-slim-trixie
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+    - pip install --no-cache-dir gitlab-compliance
+  script:
+    - |
+      set +e
+      gitlab-compliance -f compliance/ -p .gitlab-ci.yml --junit-xml "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+      COMPLIANCE_EXIT=$?
+      set -e
+      if [ -f "${REPORTS_DIR}/gitlab-compliance-junit.xml" ]; then
+        python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/gitlab-compliance-junit.xml" "${REPORTS_DIR}/gitlab-compliance.sarif" "gitlab-compliance"
+      fi
+      exit "${COMPLIANCE_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/gitlab-compliance.sarif"
+      - "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/gitlab-compliance-junit.xml"
 
 # ==============================================================================
 # Stage: deploy (triggered by Kargo via GitLab Pipeline Trigger API)

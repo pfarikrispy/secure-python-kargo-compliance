@@ -1,0 +1,3 @@
+# glsec configuration for guestbook-app .gitlab-ci.yml
+severity: medium
+exclude: []

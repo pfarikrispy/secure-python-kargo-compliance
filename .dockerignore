@@ -3,6 +3,8 @@
 .gitlab-ci.yml
 .hadolint.yaml
 .checkov.yaml
+.glsec.yml
+compliance/
 .pytest_cache
 .venv
 venv
