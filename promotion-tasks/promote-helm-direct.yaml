@@ -17,6 +17,22 @@ spec:
     - name: appURL
 
   steps:
+    # 0. Gate promotion on a passing GitLab CI pipeline for this Freight commit
+    - uses: http
+      as: verify-ci-passed
+      config:
+        method: GET
+        url: https://gitlab.com/api/v4/projects/${{ vars.gitlabProjectID }}/pipelines
+        queryParams:
+          - name: sha
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+          - name: status
+            value: success
+        headers:
+          - name: PRIVATE-TOKEN
+            value: ${{ secret('guestbook-app-gitlab-creds').password }}
+        successExpression: response.status == 200 && size(response.body) > 0
+
     # 1. Clone the GitLab guestbook-app repository on main (folder-based envs)
     - uses: git-clone
       config:

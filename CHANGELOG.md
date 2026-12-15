@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Explicit `verify-ci-passed` HTTP gate at the start of `promote-helm-direct` and `promote-helm-via-mr` verifying a passing GitLab CI pipeline for the Freight commit via GitLab's Pipelines API before promoting.
 - `CHANGELOG.md` tracking all Kargo pipeline and CI compliance changes.
 - Automated trusted-registry compliance policy (`compliance/trusted-registries.yaml`) and checker (`scripts/check_trusted_registries.py`) publishing JUnit XML and SARIF 2.1.0 artifacts.
 - `ci-compliance` stage in `.gitlab-ci.yml` running `glsec` (`.glsec.yml`) and `gitlab-compliance` (`compliance/gitlab-ci.feature`, `scripts/junit_to_sarif.py`) against `.gitlab-ci.yml`.

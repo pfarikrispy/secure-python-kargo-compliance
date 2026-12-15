@@ -13,6 +13,8 @@ flowchart LR
 
 ## What Happens in Each Promotion Stage
 
+Every promotion task begins with a **`verify-ci-passed` HTTP gate** querying GitLab's Pipelines API (`GET /api/v4/projects/<id>/pipelines?sha=<commit>&status=success`) to verify that the Freight's commit has a passing CI pipeline before mutating Git or deploying.
+
 | Stage | Freight Source | GitLab Strategy (Folder on `main`) | Helm Rollout | Post-Promotion Verification |
 | :--- | :--- | :--- | :--- | :--- |
 | **`dev`** | `Warehouse` (`direct: true`, auto-promoted) | Direct commit to `envs/dev/values.yaml` via `promote-helm-direct` | Triggers GitLab CI `deploy:helm` (`helm upgrade --install --atomic`), polls `/version` | `vm-health-check` (3x `/healthz`) |
