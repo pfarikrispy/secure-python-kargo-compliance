@@ -377,6 +377,36 @@ kargo-promotion-config/
 
 ---
 
+## Iteration 11 — Dockerfile SHA-256 Digest Pinning & Multi-Dockerfile CI Enforcement (`v2.1.0`)
+
+**Goal:** Pin all `Dockerfile` `FROM` base images to live `@sha256:` digests with version comments, enforce `@sha256:` pinning across all Dockerfile variants (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) in GitLab CI with JUnit + SARIF output, and cover the checker with `pytest` unit tests.
+
+### `guestbook-app/` (`1a2fa50` → `v2.1.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [M]
+├── Dockerfile                           [M]
+├── README.md                            [M]
+├── evolution.md                         [M]
+├── pyproject.toml                       [M]
+├── charts/
+│   └── guestbook/
+│       └── Chart.yaml                   [M]
+├── scripts/
+│   └── check_dockerfile_digests.py      [A]
+└── tests/
+    └── test_dockerfile_digests.py       [A]
+```
+
+### Companion `kargo-promotion-config/` (`v2.1.0`)
+```text
+kargo-promotion-config/
+└── CHANGELOG.md                         [M]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -391,3 +421,4 @@ kargo-promotion-config/
 | 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs, `evolution.md`, `CHANGELOG.md` |
 | 9 | `v1.7.0` (`3b790ee`) | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |
 | 10 | `v2.0.0` / `v2.0.1` | Full Hardening & Docs | Digest pinning, Cosign/SBOM/Kyverno, SCA, NetworkPolicy/PDB/spread, CODEOWNERS, CSRF & rate limits |
+| 11 | `v2.1.0` | Dockerfile Digest Enforcement | SHA-256 `Dockerfile` pinning + `lint:dockerfile-digests` CI check (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) |

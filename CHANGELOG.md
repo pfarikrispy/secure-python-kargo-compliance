@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
+### Added
+- `scripts/check_dockerfile_digests.py` and CI job `lint:dockerfile-digests` enforcing immutable `@sha256:` digests across all `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile` files, publishing JUnit XML and SARIF 2.1.0 artifacts.
+- Unit tests for Dockerfile digest enforcement in `tests/test_dockerfile_digests.py`.
+
+### Changed
+- Pinned `Dockerfile` `FROM` base images to verified Chainguard SHA-256 digests (`cgr.dev/chainguard/python@sha256:...`) with version comments.
+- Updated `lint:hadolint` to automatically discover and lint all `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile` files.
+- Updated `README.md`, `evolution.md`, and workspace `README.md`.
+
 ## [2.0.1] - 2026-12-15
 
 ### Changed

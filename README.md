@@ -1,6 +1,6 @@
 # Guestbook Python App (Hardened Container + Helm + GitLab CI)
 
-A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Docker Hardened Image** (`dhi.io/python:3.13`), keyless-signed with **Cosign + CycloneDX SBOM attestation**, deployed via a hardened **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
+A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Chainguard hardened image** (`cgr.dev/chainguard/python@sha256:...`), keyless-signed with **Cosign + CycloneDX SBOM attestation**, deployed via a hardened **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
 
 > Legacy cloud VM deployment assets (`deploy/` and `envs/*/{release.yaml,config.yaml,inventory.ini}`) are preserved from the initial VM-based milestone (`v1.0.0`). See [evolution.md](./evolution.md) for the full chronological file tree and [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
@@ -48,9 +48,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v2.0.1 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v2.1.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v2.0.1
+  registry.gitlab.com/example-group/guestbook-app:v2.1.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -101,5 +101,6 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 
 ```bash
 checkov --config-file .checkov.yaml
+python3.13 scripts/check_dockerfile_digests.py
 python3.13 scripts/check_trusted_registries.py
 ```
