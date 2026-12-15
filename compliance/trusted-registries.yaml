@@ -1,0 +1,16 @@
+# Trusted hardened container registry policy for guestbook-app
+# Used by gitlab-compliance & scripts/check_trusted_registries.py to report
+# JUnit + SARIF findings in GitLab CI.
+
+trusted_registries:
+  - dhi.io/
+  - cgr.dev/
+  - registry.gitlab.com/
+
+# Approved fallback images (flagged as advisory warnings in SARIF/JUnit so teams
+# can track which tools still lack a free dhi.io or cgr.dev hardened equivalent).
+approved_fallbacks:
+  docker.io/hadolint/hadolint: "No free hardened equivalent in dhi.io or cgr.dev"
+  docker.io/bridgecrew/checkov: "No free hardened equivalent in dhi.io or cgr.dev"
+  docker.io/wollomatic/opengrep: "No free hardened equivalent in dhi.io or cgr.dev"
+  ghcr.io/glsec/glsec: "No free hardened equivalent in dhi.io or cgr.dev"
