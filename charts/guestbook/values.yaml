@@ -1,9 +1,11 @@
+namespace: guestbook-dev
 replicaCount: 1
 
 image:
   repository: registry.gitlab.com/example-group/guestbook-app
-  pullPolicy: IfNotPresent
+  pullPolicy: Always
   tag: "v1.0.0"
+  digest: ""
 
 imagePullSecrets: []
 nameOverride: ""

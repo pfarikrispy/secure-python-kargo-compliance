@@ -1,0 +1,6 @@
+# Hadolint configuration for guestbook-app Dockerfile
+failure-threshold: warning
+trustedRegistries:
+  - docker.io
+  - gcr.io
+  - registry.gitlab.com

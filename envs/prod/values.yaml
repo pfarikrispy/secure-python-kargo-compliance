@@ -1,4 +1,5 @@
 # Managed by Akuity Kargo (updated via approval-gated GitLab Merge Request -> main)
+namespace: guestbook-prod
 replicaCount: 4
 
 image:

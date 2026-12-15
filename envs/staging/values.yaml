@@ -1,4 +1,5 @@
 # Managed by Akuity Kargo (updated via GitLab Merge Request -> main)
+namespace: guestbook-staging
 replicaCount: 2
 
 image:

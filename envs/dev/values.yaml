@@ -1,4 +1,5 @@
 # Managed by Akuity Kargo (updated directly on main via promote-direct PromotionTask)
+namespace: guestbook-dev
 replicaCount: 1
 
 image:

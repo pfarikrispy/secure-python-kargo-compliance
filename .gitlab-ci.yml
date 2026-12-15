@@ -1,59 +1,252 @@
 stages:
+  - lint
+  - security
   - test
   - package
+  - container-scan
   - deploy
 
 variables:
-  DOCKER_TLS_CERTDIR: "/certs"
   IMAGE_REPO: "$CI_REGISTRY_IMAGE"
   HELM_CHART_PATH: "charts/guestbook"
+  REPORTS_DIR: "reports"
 
-# 1. Run Python unit tests (Python 3.13 with hash-locked dependencies)
-test:python:
-  stage: test
-  image: python:3.13-slim-trixie
-  script:
-    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
-    - pip install --no-cache-dir --no-deps --no-build-isolation -e .
-    - pytest
+.default_rules: &default_rules
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
 
-# 2. Lint Helm chart with each folder-based environment values file
+# ==============================================================================
+# Stage: lint
+# ==============================================================================
+
+# 1. Lint Dockerfile with Hadolint (outputs SARIF + JUnit)
+lint:hadolint:
+  stage: lint
+  image:
+    name: hadolint/hadolint:v2.12.0-debian
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      hadolint --config .hadolint.yaml --format sarif Dockerfile > "${REPORTS_DIR}/hadolint.sarif"
+      HADOLINT_EXIT=$?
+      set -e
+      python3 scripts/sarif_to_junit.py "${REPORTS_DIR}/hadolint.sarif" "${REPORTS_DIR}/hadolint-junit.xml" "hadolint"
+      exit "${HADOLINT_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/hadolint.sarif"
+      - "${REPORTS_DIR}/hadolint-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/hadolint-junit.xml"
+
+# 2. Lint Helm chart and validate rendering for all folder-based environments
 lint:helm:
-  stage: test
+  stage: lint
   image: alpine/helm:3.16
+  <<: *default_rules
   script:
     - helm lint "${HELM_CHART_PATH}"
     - helm template guestbook-dev "${HELM_CHART_PATH}" -f envs/dev/values.yaml >/dev/null
     - helm template guestbook-staging "${HELM_CHART_PATH}" -f envs/staging/values.yaml >/dev/null
     - helm template guestbook-prod "${HELM_CHART_PATH}" -f envs/prod/values.yaml >/dev/null
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
 
-# 3. Build and push minimal distroless container image to GitLab Container Registry
+# ==============================================================================
+# Stage: security (IaC, SAST, Secrets — all publish JUnit + SARIF)
+# ==============================================================================
+
+# 3. IaC security & compliance scan with Checkov (Dockerfile, Helm, Ansible, GitLab CI)
+iac:checkov:
+  stage: security
+  image:
+    name: bridgecrew/checkov:3.2.350
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - checkov
+        --config-file .checkov.yaml
+        -o cli -o sarif -o junitxml
+        --output-file-path "console,${REPORTS_DIR}/checkov.sarif,${REPORTS_DIR}/checkov-junit.xml"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/checkov.sarif"
+      - "${REPORTS_DIR}/checkov-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/checkov-junit.xml"
+
+# 4. SAST scan with OpenGrep (Python app, YAML, CI)
+sast:opengrep:
+  stage: security
+  image:
+    name: wollomatic/opengrep:latest
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - opengrep scan
+        --config auto
+        --error
+        --sarif-output "${REPORTS_DIR}/opengrep.sarif"
+        --junit-xml-output "${REPORTS_DIR}/opengrep-junit.xml"
+        .
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/opengrep.sarif"
+      - "${REPORTS_DIR}/opengrep-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/opengrep-junit.xml"
+
+# 5. Secret detection with Gitleaks
+secrets:gitleaks:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:v8.24.2
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      gitleaks git --no-banner --redact --report-format sarif --report-path "${REPORTS_DIR}/gitleaks.sarif" .
+      SARIF_EXIT=$?
+      gitleaks git --no-banner --redact --report-format junit --report-path "${REPORTS_DIR}/gitleaks-junit.xml" .
+      JUNIT_EXIT=$?
+      set -e
+      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/gitleaks.sarif"
+      - "${REPORTS_DIR}/gitleaks-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/gitleaks-junit.xml"
+
+# ==============================================================================
+# Stage: test
+# ==============================================================================
+
+# 6. Run Python 3.13 unit tests with hash-locked dependencies (JUnit + SARIF)
+test:python:
+  stage: test
+  image: python:3.13-slim-trixie
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
+    - pip install --no-cache-dir --no-deps --no-build-isolation -e .
+    - |
+      set +e
+      pytest -v --junitxml="${REPORTS_DIR}/pytest-junit.xml"
+      PYTEST_EXIT=$?
+      set -e
+      python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/pytest-junit.xml" "${REPORTS_DIR}/pytest.sarif" "pytest"
+      exit "${PYTEST_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/pytest.sarif"
+      - "${REPORTS_DIR}/pytest-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/pytest-junit.xml"
+
+# ==============================================================================
+# Stage: package
+# ==============================================================================
+
+# 7. Build and push minimal Python 3.13 distroless image to GitLab Container Registry
 build:distroless-image:
   stage: package
   image:
     name: gcr.io/kaniko-project/executor:v1.23.2-debug
     entrypoint: [""]
+  <<: *default_rules
   script:
     - mkdir -p /kaniko/.docker
     - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
-    - /kaniko/executor
-        --context "${CI_PROJECT_DIR}"
-        --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-        --destination "${IMAGE_REPO}:${CI_COMMIT_TAG}"
-        --destination "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
-  rules:
-    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+    - |
+      DEST_ARGS="--destination ${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        DEST_ARGS="${DEST_ARGS} --destination ${IMAGE_REPO}:${CI_COMMIT_TAG}"
+      fi
+      /kaniko/executor \
+        --context "${CI_PROJECT_DIR}" \
+        --dockerfile "${CI_PROJECT_DIR}/Dockerfile" \
+        ${DEST_ARGS}
 
-# 4. Deploy with Helm (triggered by Kargo's http step via GitLab Pipeline Trigger API)
-#    Expected trigger variables: TARGET_ENV (dev|staging|prod), IMAGE_TAG (e.g. v1.1.0)
+# ==============================================================================
+# Stage: container-scan
+# ==============================================================================
+
+# 8. Scan the built distroless container image for CVEs with Trivy (JUnit + SARIF)
+scan:container-cve:
+  stage: container-scan
+  image:
+    name: aquasec/trivy:0.58.2
+    entrypoint: [""]
+  needs:
+    - job: build:distroless-image
+  <<: *default_rules
+  variables:
+    TRIVY_USERNAME: "$CI_REGISTRY_USER"
+    TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      TARGET_IMAGE="${IMAGE_REPO}:${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
+      set +e
+      trivy image \
+        --severity HIGH,CRITICAL \
+        --ignore-unfixed \
+        --format sarif \
+        --output "${REPORTS_DIR}/trivy.sarif" \
+        "${TARGET_IMAGE}"
+      trivy image \
+        --severity HIGH,CRITICAL \
+        --ignore-unfixed \
+        --exit-code 1 \
+        --format template \
+        --template "@/contrib/junit.tpl" \
+        --output "${REPORTS_DIR}/trivy-junit.xml" \
+        "${TARGET_IMAGE}"
+      TRIVY_EXIT=$?
+      set -e
+      exit "${TRIVY_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/trivy.sarif"
+      - "${REPORTS_DIR}/trivy-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/trivy-junit.xml"
+
+# ==============================================================================
+# Stage: deploy (triggered by Kargo via GitLab Pipeline Trigger API)
+# ==============================================================================
+
 deploy:helm:
   stage: deploy
   image: alpine/helm:3.16
@@ -61,7 +254,7 @@ deploy:helm:
     name: $TARGET_ENV
   script:
     - |
-      if [[ -z "${TARGET_ENV:-}" ]]; then
+      if [ -z "${TARGET_ENV:-}" ]; then
         echo "TARGET_ENV is required (dev, staging, or prod)" >&2
         exit 1
       fi
