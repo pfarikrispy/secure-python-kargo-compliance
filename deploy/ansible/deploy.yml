@@ -1,0 +1,89 @@
+---
+# Deploys the Guestbook Python app to cloud compute instances / VMs
+# using the folder-based environment state in envs/<target_env>/.
+#
+# Example:
+#   ansible-playbook -i envs/staging/inventory.ini deploy/ansible/deploy.yml \
+#     -e target_env=staging
+
+- name: Deploy Guestbook Python app to cloud VMs
+  hosts: guestbook_vms
+  become: true
+  serial: "{{ deploy_batch_size | default(1) }}"
+
+  vars_files:
+    - "../../envs/{{ target_env }}/release.yaml"
+    - "../../envs/{{ target_env }}/config.yaml"
+
+  tasks:
+    - name: Ensure application directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: guestbook
+        group: guestbook
+        mode: "0755"
+      loop:
+        - /opt/guestbook
+        - /opt/guestbook/releases
+        - /etc/guestbook
+        - /var/lib/guestbook
+
+    - name: Write environment configuration file for systemd
+      ansible.builtin.copy:
+        dest: /etc/guestbook/env
+        owner: root
+        group: guestbook
+        mode: "0640"
+        content: |
+          GUESTBOOK_ENV={{ environment }}
+          GUESTBOOK_VERSION={{ app.version }}
+          GUESTBOOK_COMMIT={{ app.commit }}
+          GUESTBOOK_PORT={{ app.port }}
+          GUESTBOOK_DB_PATH={{ app.db_path }}
+          GUNICORN_WORKERS={{ app.gunicorn_workers }}
+          LOG_LEVEL={{ app.log_level | lower }}
+
+    - name: Download and unpack pinned release tarball
+      ansible.builtin.unarchive:
+        src: "{{ app.package_url }}"
+        dest: "/opt/guestbook/releases/{{ app.version }}"
+        remote_src: true
+        creates: "/opt/guestbook/releases/{{ app.version }}/pyproject.toml"
+
+    - name: Install Python package into virtualenv
+      ansible.builtin.pip:
+        name: "/opt/guestbook/releases/{{ app.version }}"
+        virtualenv: /opt/guestbook/venv
+        virtualenv_python: python3.11
+
+    - name: Point current symlink to promoted release
+      ansible.builtin.file:
+        src: "/opt/guestbook/releases/{{ app.version }}"
+        dest: /opt/guestbook/current
+        state: link
+        force: true
+
+    - name: Install systemd unit
+      ansible.builtin.copy:
+        src: ../systemd/guestbook.service
+        dest: /etc/systemd/system/guestbook.service
+        mode: "0644"
+
+    - name: Reload systemd and restart guestbook service
+      ansible.builtin.systemd:
+        name: guestbook
+        daemon_reload: true
+        enabled: true
+        state: restarted
+
+    - name: Verify local VM /healthz and /version match promoted Freight
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app.port }}/version"
+        return_content: true
+      register: version_check
+      retries: 10
+      delay: 3
+      until:
+        - version_check.status == 200
+        - (version_check.json.version == app.version)
