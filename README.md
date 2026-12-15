@@ -1,12 +1,12 @@
-# Kargo Promotion Configuration — Distroless Python Guestbook (GitLab + Helm)
+# Kargo Promotion Configuration — Hardened Python Guestbook (GitLab + Helm)
 
-This repository holds the **Akuity Kargo** (`kargo.akuity.io/v1alpha1`) promotion pipeline configuration for the containerized Python Guestbook application (`guestbook-app`), hosted on **GitLab** with folder-based environments (`envs/dev`, `envs/staging`, `envs/prod`) on `main` and deployed via **Helm**.
+This repository holds the **Akuity Kargo** (`kargo.akuity.io/v1alpha1`) promotion pipeline configuration for `guestbook-app` on **GitLab**, using folder-based environments (`envs/dev`, `envs/staging`, `envs/prod`) on `main` and **Helm** rollouts, along with its own GitLab CI IaC/security/compliance pipeline.
 
 ## Promotion Pipeline Architecture
 
 ```mermaid
 flowchart LR
-    W["Warehouse<br/>GitLab SemVer tag +<br/>GitLab Registry distroless image"] -->|Auto-promote| D["Stage: dev<br/>Direct commit -> envs/dev/values.yaml<br/>GitLab Pipeline Trigger -> Helm upgrade<br/>Verify /healthz"]
+    W["Warehouse<br/>GitLab SemVer tag +<br/>GitLab Registry hardened image"] -->|Auto-promote| D["Stage: dev<br/>Direct commit -> envs/dev/values.yaml<br/>GitLab Pipeline Trigger -> Helm upgrade<br/>Verify /healthz"]
     D -->|Verified Freight| S["Stage: staging<br/>GitLab MR -> envs/staging/values.yaml<br/>Wait MR merge -> Helm upgrade<br/>Verify /healthz & /api/entries"]
     S -->|Verified Freight| P["Stage: prod<br/>Approval MR -> envs/prod/values.yaml<br/>Wait MR merge -> Helm upgrade<br/>Notify + 5m soak verification"]
 ```
@@ -19,6 +19,19 @@ flowchart LR
 | **`staging`** | Upstream `dev` stage | Generated branch + **GitLab MR** (`provider: gitlab`) updating `envs/staging/values.yaml`; waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version` | `vm-smoke-test` (`/healthz` + `/api/entries`) |
 | **`prod`** | Upstream `staging` stage | Generated branch + approval-gated **GitLab MR** (`change-approval-required`) updating `envs/prod/values.yaml`; waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version`, posts release webhook | `vm-prod-verification` (5-minute `/healthz` soak + `/api/entries`) |
 
+## GitLab CI Pipeline (`.gitlab-ci.yml`)
+
+This repository validates its own Kargo manifests and `.gitlab-ci.yml` using hardened images (`dhi.io` / `cgr.dev` prioritized) and publishes all scan results as GitLab CI artifacts (`when: always`) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
+
+| Stage | Job | Image | Purpose & Artifacts |
+| :--- | :--- | :--- | :--- |
+| `lint` | `lint:kustomize` | `cgr.dev/chainguard/kustomize:latest-dev` | Validates `kustomize build .` across all Kargo resources |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.2.350` *(fallback)* | Scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
+| `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest` *(fallback)* | OSS SAST scan on YAML & CI → `opengrep.{sarif,-junit.xml}` |
+| `security` | `secrets:gitleaks` | `cgr.dev/chainguard/gitleaks:latest-dev` | Scans Git history for leaked tokens/secrets → `gitleaks.{sarif,-junit.xml}` |
+| `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
+| `ci-compliance` | `ci:gitlab-compliance` | `dhi.io/python:3.13-dev` | Runs `gitlab-compliance` (`compliance/gitlab-ci.feature`) + `scripts/check_trusted_registries.py` (`compliance/trusted-registries.yaml`) → `gitlab-compliance.{sarif,-junit.xml}` + `trusted-registries.{sarif,-junit.xml}` |
+
 ## Applying to a Kargo Control Plane
 
 1. Update placeholder `gitlab.com/example-group/guestbook-app`, `registry.gitlab.com/example-group/guestbook-app`, and `gitlabProjectID` values.
@@ -27,4 +40,12 @@ flowchart LR
 
 ```bash
 kubectl apply -k .
+```
+
+### Running Local Validation
+
+```bash
+kubectl kustomize . >/dev/null
+checkov -f .gitlab-ci.yml --framework gitlab_ci
+python3.13 scripts/check_trusted_registries.py
 ```
