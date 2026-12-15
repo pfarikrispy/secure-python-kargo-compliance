@@ -7,12 +7,16 @@ spec:
   interval: 5m0s
   freightCreationPolicy: Automatic
   subscriptions:
+    # 1. Subscribe to SemVer release tags in the GitLab app repo
     - git:
-        # Replace with your actual remote URL for guestbook-app
-        repoURL: https://github.com/example-org/guestbook-app.git
-        # Subscribe to SemVer release tags (e.g. v1.0.0, v1.1.0).
-        # Using SemVer tags prevents Kargo's own commits to envs/*/release.yaml
-        # on main from creating recursive Freight.
+        repoURL: https://gitlab.com/example-group/guestbook-app.git
         commitSelectionStrategy: SemVer
+        strictSemvers: true
+        semverConstraint: ">=1.0.0"
+
+    # 2. Subscribe to the distroless container image published to GitLab Container Registry
+    - image:
+        repoURL: registry.gitlab.com/example-group/guestbook-app
+        imageSelectionStrategy: SemVer
         strictSemvers: true
         semverConstraint: ">=1.0.0"

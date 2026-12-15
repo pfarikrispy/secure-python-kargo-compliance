@@ -17,26 +17,33 @@ spec:
     spec:
       vars:
         - name: appRepoURL
-          value: https://github.com/example-org/guestbook-app.git
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
         - name: appURL
           value: https://guestbook-staging.example.com
       steps:
-        # Opens a PR modifying envs/staging/release.yaml, waits for merge,
-        # triggers rolling VM deploy, and waits for /version convergence.
+        # Opens a GitLab MR updating envs/staging/values.yaml, waits for merge,
+        # triggers GitLab CI Helm upgrade, and waits for /version convergence.
         - task:
             kind: PromotionTask
-            name: promote-vm-via-pr
+            name: promote-helm-via-mr
           vars:
             - name: appRepoURL
               value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
             - name: env
               value: staging
             - name: appURL
               value: ${{ vars.appURL }}
-            - name: prLabel
+            - name: mrLabel
               value: kargo-staging-promotion
 
-  # Runs health + API smoke test against staging VMs before Freight can advance to prod
   verification:
     analysisTemplates:
       - name: vm-smoke-test

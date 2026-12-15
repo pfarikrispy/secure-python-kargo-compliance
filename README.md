@@ -1,37 +1,28 @@
-# Kargo Promotion Configuration — Python Guestbook on Cloud VMs
+# Kargo Promotion Configuration — Distroless Python Guestbook (GitLab + Helm)
 
-This repository holds the **Akuity Kargo** (`kargo.akuity.io/v1alpha1`) promotion pipeline configuration for the **non-Kubernetes** Python Guestbook application (`guestbook-app`), which is deployed to cloud compute instances / VMs using folder-based environments (`envs/dev`, `envs/staging`, `envs/prod`) on `main`.
+This repository holds the **Akuity Kargo** (`kargo.akuity.io/v1alpha1`) promotion pipeline configuration for the containerized Python Guestbook application (`guestbook-app`), hosted on **GitLab** with folder-based environments (`envs/dev`, `envs/staging`, `envs/prod`) on `main` and deployed via **Helm**.
 
 ## Promotion Pipeline Architecture
 
 ```mermaid
 flowchart LR
-    W["Warehouse<br/>guestbook-app (SemVer tags)"] -->|Auto-promote| D["Stage: dev<br/>Direct commit -> envs/dev/release.yaml<br/>HTTP deploy -> Dev VM<br/>Verify /healthz"]
-    D -->|Verified Freight| S["Stage: staging<br/>PR -> envs/staging/release.yaml<br/>Wait PR merge -> Rolling VM deploy<br/>Verify /healthz & /api/entries"]
-    S -->|Verified Freight| P["Stage: prod<br/>Approval PR -> envs/prod/release.yaml<br/>Wait PR merge -> Canary-rolling VM deploy<br/>Notify + 5m soak verification"]
+    W["Warehouse<br/>GitLab SemVer tag +<br/>GitLab Registry distroless image"] -->|Auto-promote| D["Stage: dev<br/>Direct commit -> envs/dev/values.yaml<br/>GitLab Pipeline Trigger -> Helm upgrade<br/>Verify /healthz"]
+    D -->|Verified Freight| S["Stage: staging<br/>GitLab MR -> envs/staging/values.yaml<br/>Wait MR merge -> Helm upgrade<br/>Verify /healthz & /api/entries"]
+    S -->|Verified Freight| P["Stage: prod<br/>Approval MR -> envs/prod/values.yaml<br/>Wait MR merge -> Helm upgrade<br/>Notify + 5m soak verification"]
 ```
 
 ## What Happens in Each Promotion Stage
 
-| Stage | Freight Source | Git Strategy (Folder on `main`) | Cloud VM Rollout | Post-Promotion Verification |
+| Stage | Freight Source | GitLab Strategy (Folder on `main`) | Helm Rollout | Post-Promotion Verification |
 | :--- | :--- | :--- | :--- | :--- |
-| **`dev`** | `Warehouse` (`direct: true`, auto-promoted) | Direct commit to `envs/dev/release.yaml` via `promote-vm-direct` | Immediate deploy to dev VM via `http` webhook, polls `/version` | `vm-health-check` (3x `/healthz` checks) |
-| **`staging`** | Upstream `dev` stage | Generated branch + PR to `main` updating `envs/staging/release.yaml` via `promote-vm-via-pr`; waits for merge | Rolling deploy (`serial: 1`) across staging VMs via `http` webhook, polls `/version` | `vm-smoke-test` (`/healthz` + `/api/entries` read check) |
-| **`prod`** | Upstream `staging` stage | Generated branch + change-controlled PR (`change-approval-required`) updating `envs/prod/release.yaml`; waits for merge | Canary-rolling deploy across prod VMs via `http` webhook, polls `/version`, sends release webhook | `vm-prod-verification` (5-minute `/healthz` soak + `/api/entries` availability) |
-
-## Repository Layout
-
-- `project.yaml` — `Project` (`guestbook-vm`) and `ProjectConfig` (`autoPromotionPolicies` for `dev`).
-- `warehouse.yaml` — `Warehouse` subscribed to `guestbook-app` Git SemVer tags (`>=1.0.0`).
-- `promotion-tasks/` — Reusable `PromotionTask` definitions (`promote-vm-direct.yaml`, `promote-vm-via-pr.yaml`).
-- `stages/` — Stage definitions for `dev`, `staging`, and `prod`.
-- `verification/` — Argo Rollouts `AnalysisTemplate` resources verifying external VM HTTP endpoints.
-- `credentials/secrets.example.yaml` — Secret templates for Git credentials, VM deployer token, and notifications.
+| **`dev`** | `Warehouse` (`direct: true`, auto-promoted) | Direct commit to `envs/dev/values.yaml` via `promote-helm-direct` | Triggers GitLab CI `deploy:helm` (`helm upgrade --install --atomic`), polls `/version` | `vm-health-check` (3x `/healthz`) |
+| **`staging`** | Upstream `dev` stage | Generated branch + **GitLab MR** (`provider: gitlab`) updating `envs/staging/values.yaml`; waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version` | `vm-smoke-test` (`/healthz` + `/api/entries`) |
+| **`prod`** | Upstream `staging` stage | Generated branch + approval-gated **GitLab MR** (`change-approval-required`) updating `envs/prod/values.yaml`; waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version`, posts release webhook | `vm-prod-verification` (5-minute `/healthz` soak + `/api/entries`) |
 
 ## Applying to a Kargo Control Plane
 
-1. Update the placeholder `repoURL`, `appURL`, and `deployWebhookURL` values to match your Git host and cloud VM load balancers.
-2. Create the required Secrets (see `credentials/secrets.example.yaml`).
+1. Update placeholder `gitlab.com/example-group/guestbook-app`, `registry.gitlab.com/example-group/guestbook-app`, and `gitlabProjectID` values.
+2. Create the required GitLab Secrets (see `credentials/secrets.example.yaml`).
 3. Apply the Kargo resources:
 
 ```bash

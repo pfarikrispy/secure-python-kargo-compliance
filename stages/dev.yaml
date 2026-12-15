@@ -9,31 +9,38 @@ spec:
         kind: Warehouse
         name: guestbook-app-warehouse
       sources:
-        # Entry stage: receives new SemVer Freight directly from the Warehouse
-        # (auto-promoted via ProjectConfig).
+        # Entry stage: receives new SemVer Freight (Git tag + distroless image)
+        # directly from the Warehouse (auto-promoted via ProjectConfig).
         direct: true
 
   promotionTemplate:
     spec:
       vars:
         - name: appRepoURL
-          value: https://github.com/example-org/guestbook-app.git
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
         - name: appURL
           value: https://guestbook-dev.example.com
       steps:
-        # Fast direct commit to envs/dev/release.yaml -> VM deploy -> /version poll
+        # Fast direct commit to envs/dev/values.yaml -> GitLab CI Helm upgrade -> /version poll
         - task:
             kind: PromotionTask
-            name: promote-vm-direct
+            name: promote-helm-direct
           vars:
             - name: appRepoURL
               value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
             - name: env
               value: dev
             - name: appURL
               value: ${{ vars.appURL }}
 
-  # Post-promotion verification against the dev cloud VM
   verification:
     analysisTemplates:
       - name: vm-health-check

@@ -4,8 +4,8 @@ kind: Kustomization
 resources:
   - project.yaml
   - warehouse.yaml
-  - promotion-tasks/promote-vm-direct.yaml
-  - promotion-tasks/promote-vm-via-pr.yaml
+  - promotion-tasks/promote-helm-direct.yaml
+  - promotion-tasks/promote-helm-via-mr.yaml
   - verification/vm-health-check.yaml
   - verification/vm-smoke-test.yaml
   - verification/vm-prod-verification.yaml

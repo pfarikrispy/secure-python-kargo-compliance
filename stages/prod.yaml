@@ -9,7 +9,7 @@ spec:
         kind: Warehouse
         name: guestbook-app-warehouse
       sources:
-        # Only Freight verified in staging is eligible for production VMs
+        # Only Freight verified in staging is eligible for production
         stages:
           - staging
 
@@ -17,26 +17,34 @@ spec:
     spec:
       vars:
         - name: appRepoURL
-          value: https://github.com/example-org/guestbook-app.git
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
         - name: appURL
           value: https://guestbook.example.com
       steps:
-        # Opens a change-controlled PR modifying envs/prod/release.yaml, waits for
-        # approval & merge, triggers canary-rolling VM deploy, and verifies /version.
+        # Opens an approval-gated GitLab MR updating envs/prod/values.yaml,
+        # waits for merge, triggers GitLab CI Helm upgrade, and verifies /version.
         - task:
             kind: PromotionTask
-            name: promote-vm-via-pr
+            name: promote-helm-via-mr
           vars:
             - name: appRepoURL
               value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
             - name: env
               value: prod
             - name: appURL
               value: ${{ vars.appURL }}
-            - name: prLabel
+            - name: mrLabel
               value: change-approval-required
 
-        # Post a production release notification after VMs report the new version
+        # Post a production release notification after rollout completes
         - uses: http
           as: notify-release
           config:
@@ -47,11 +55,10 @@ spec:
                 value: application/json
             body: |
               {
-                "text": "Guestbook ${{ commitFrom(vars.appRepoURL).Tag }} promoted to prod VMs (${{ vars.appURL }})"
+                "text": "Guestbook distroless image ${{ imageFrom(vars.imageRepo).Tag }} promoted to prod via Helm (${{ vars.appURL }})"
               }
             successExpression: response.status >= 200 && response.status < 300
 
-  # Sustained production health verification across the VM fleet
   verification:
     analysisTemplates:
       - name: vm-prod-verification
