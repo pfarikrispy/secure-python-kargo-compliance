@@ -55,7 +55,7 @@
       ansible.builtin.pip:
         name: "/opt/guestbook/releases/{{ app.version }}"
         virtualenv: /opt/guestbook/venv
-        virtualenv_python: python3.11
+        virtualenv_python: python3.13
 
     - name: Point current symlink to promoted release
       ansible.builtin.file:

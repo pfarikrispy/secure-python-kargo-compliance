@@ -1,20 +1,18 @@
 # syntax=docker/dockerfile:1
 
-# --- Stage 1: Build wheel & install runtime dependencies ---
-FROM python:3.11-slim-bookworm AS builder
+# --- Stage 1: Install locked runtime dependencies ---
+FROM python:3.13-slim-trixie AS builder
 
 WORKDIR /build
 
-# Install dependencies into an isolated target directory compatible with
-# Debian 12's system Python 3.11 in the distroless runtime image.
-COPY pyproject.toml README.md ./
-COPY app/ ./app/
+# Install pinned, hash-verified dependencies from requirements.lock into an isolated
+# target directory compatible with Debian 13's Python 3.13 in the distroless image.
+COPY requirements.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes \
+    --target=/install -r requirements.lock
 
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --target=/install .
-
-# --- Stage 2: Minimal distroless runtime image (non-root) ---
-FROM gcr.io/distroless/python3-debian12:nonroot
+# --- Stage 2: Minimal distroless runtime image (Python 3.13, non-root) ---
+FROM gcr.io/distroless/python3-debian13:nonroot
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

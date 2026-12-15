@@ -8,12 +8,13 @@ variables:
   IMAGE_REPO: "$CI_REGISTRY_IMAGE"
   HELM_CHART_PATH: "charts/guestbook"
 
-# 1. Run Python unit tests
+# 1. Run Python unit tests (Python 3.13 with hash-locked dependencies)
 test:python:
   stage: test
-  image: python:3.11-slim-bookworm
+  image: python:3.13-slim-trixie
   script:
-    - pip install --no-cache-dir -e ".[dev]"
+    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
+    - pip install --no-cache-dir --no-deps --no-build-isolation -e .
     - pytest
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
