@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-16
+
+### Security
+- Upgraded and pinned `pytest` from `8.4.2` to `9.0.3` (remediating Dependabot alert for `pytest < 9.0.2`) and regenerated `pylock.dev.toml` and `requirements-dev.lock` with SHA-256 hashes.
+
+### Changed
+- Updated digest-pinned CI tooling images: Hadolint (`v2.16.1-debian`), Trivy (`0.77.0`), Gitleaks (`v8.30.1`), and Checkov (`3.4.15`).
+- Updated `README.md`, `evolution.md`, `pyproject.toml` (`3.2.1`), and `charts/guestbook/Chart.yaml` (`version: 0.4.3`, `appVersion: "3.2.1"`).
+
 ## [3.2.0] - 2026-12-16
 
 ### Added
