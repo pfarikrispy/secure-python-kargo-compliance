@@ -76,18 +76,18 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
-| `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.12.0-debian@sha256:...` *(fallback)* | Lints all Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) → `hadolint.{sarif,-junit.xml}` |
+| `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.16.1-debian@sha256:...` *(fallback)* | Lints all Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) → `hadolint.{sarif,-junit.xml}` |
 | `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
 | `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & signed SPDX SBOM attestations on all `Dockerfile` base images before build |
-| `security` | `scan:base-image-sbom` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | Scans authentic upstream base images for `HIGH,CRITICAL` CVEs (authenticity != vulnerability-free) → `base-image-sbom.{sarif,-junit.xml}` |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:latest@sha256:...` *(fallback)* | Scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
+| `security` | `scan:base-image-sbom` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | Scans authentic upstream base images for `HIGH,CRITICAL` CVEs (authenticity != vulnerability-free) → `base-image-sbom.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | Scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
-| `security` | `sca:trivy-fs` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | SCA CVE & OSS license scan on lockfiles → `trivy-sca.{sarif,-junit.xml}` |
-| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.24.2@sha256:...` *(fallback)* | Scans Git history for secrets (`--redact`) → `gitleaks.{sarif,-junit.xml}` |
+| `security` | `sca:trivy-fs` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | SCA CVE & OSS license scan on lockfiles → `trivy-sca.{sarif,-junit.xml}` |
+| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | Scans Git history for secrets (`--redact`) → `gitleaks.{sarif,-junit.xml}` |
 | `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
 | `package` | `build:distroless-image` | `gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:...` *(fallback)* | Rootless build & push of candidate `:$CI_COMMIT_SHORT_SHA` image |
-| `container-scan` | `scan:container-cve` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image (`HIGH,CRITICAL`) → `trivy.{sarif,-junit.xml}` |
+| `container-scan` | `scan:container-cve` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image (`HIGH,CRITICAL`) → `trivy.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` (+ `gitlab-compliance` if present; zero unpinned runtime `pip install`) → `trusted-registries.{sarif,-junit.xml}` |
 | `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev@sha256:...` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
