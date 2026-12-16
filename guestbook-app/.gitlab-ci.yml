@@ -1,0 +1,649 @@
+stages:
+  - lint
+  - security
+  - test
+  - package
+  - container-scan
+  - ci-compliance
+  - release
+  - deploy
+
+variables:
+  IMAGE_REPO: "$CI_REGISTRY_IMAGE"
+  HELM_CHART_PATH: "charts/guestbook"
+  REPORTS_DIR: "reports"
+  # Enable GitLab Runner native SLSA provenance metadata generation for artifacts
+  RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
+  CHAINGUARD_OIDC_ISSUER: "https://token.actions.githubusercontent.com"
+  CHAINGUARD_CERT_IDENTITY: "https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main"
+
+.default_rules: &default_rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# ==============================================================================
+# Stage: lint
+# ==============================================================================
+
+# 1. Lint all Dockerfiles (Dockerfile, Dockerfile.*, *.Dockerfile) with Hadolint (SARIF + JUnit)
+#    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
+lint:hadolint:
+  stage: lint
+  image:
+    name: docker.io/hadolint/hadolint:v2.12.0-debian@sha256:27173fe25e062448490a32de410c08491c626a0bef360aa2ce5d5bdd9384b50d
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      DOCKERFILES=$(find . -type f \( -iname "Dockerfile" -o -iname "Dockerfile.*" -o -iname "*.Dockerfile" \) -not -path "./.git/*")
+      hadolint --config .hadolint.yaml --format sarif ${DOCKERFILES} > "${REPORTS_DIR}/hadolint.sarif"
+      HADOLINT_EXIT=$?
+      set -e
+      python3 scripts/sarif_to_junit.py "${REPORTS_DIR}/hadolint.sarif" "${REPORTS_DIR}/hadolint-junit.xml" "hadolint"
+      exit "${HADOLINT_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/hadolint.sarif"
+      - "${REPORTS_DIR}/hadolint-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/hadolint-junit.xml"
+
+# 1b. Enforce @sha256 digest pinning across all Dockerfiles (Dockerfile, Dockerfile.*, *.Dockerfile)
+lint:dockerfile-digests:
+  stage: lint
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - python3 scripts/check_dockerfile_digests.py \
+        "${REPORTS_DIR}/dockerfile-digests-junit.xml" \
+        "${REPORTS_DIR}/dockerfile-digests.sarif"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/dockerfile-digests.sarif"
+      - "${REPORTS_DIR}/dockerfile-digests-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/dockerfile-digests-junit.xml"
+
+# 2. Lint Helm chart and validate rendering for all folder-based environments (Chainguard hardened)
+lint:helm:
+  stage: lint
+  image:
+    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    entrypoint: [""]
+  <<: *default_rules
+  script:
+    - helm lint "${HELM_CHART_PATH}"
+    - helm template guestbook-dev "${HELM_CHART_PATH}" -f envs/dev/values.yaml >/dev/null
+    - helm template guestbook-staging "${HELM_CHART_PATH}" -f envs/staging/values.yaml >/dev/null
+    - helm template guestbook-prod "${HELM_CHART_PATH}" -f envs/prod/values.yaml >/dev/null
+
+# ==============================================================================
+# Stage: security (Upstream Verification, IaC, SAST, SCA/Licenses, Secrets)
+# ==============================================================================
+
+# 3a. Verify upstream Dockerfile base images with Cosign (signature + signed SPDX SBOM attestation)
+verify:base-images:
+  stage: security
+  image:
+    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}/upstream-sboms"
+  script:
+    - |
+      IDX=0
+      for IMG in $(awk '/^FROM / {print $2}' Dockerfile | grep '@sha256:'); do
+        IDX=$((IDX + 1))
+        echo "[verify:base-images] Verifying Cosign signature for ${IMG}"
+        cosign verify \
+          --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+          --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+          "${IMG}" >/dev/null
+        echo "[verify:base-images] Verifying and extracting signed SPDX SBOM for ${IMG}"
+        cosign verify-attestation \
+          --type https://spdx.dev/Document \
+          --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+          --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+          "${IMG}" \
+          | head -n 1 \
+          | sed -n 's/.*"payload":"\([^"]*\)".*/\1/p' \
+          | base64 -d > "${REPORTS_DIR}/upstream-sboms/base-${IDX}.intoto.json"
+      done
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/upstream-sboms/"
+
+# 3b. Scan verified upstream base-image SBOMs with Trivy (authentic != vulnerability-free)
+scan:base-image-sbom:
+  stage: security
+  image:
+    name: docker.io/aquasec/trivy:0.58.2@sha256:665030f4d33a82c1e8d9d5e0453365842236723c1ee5cc3becca698268e66a56
+    entrypoint: [""]
+  needs:
+    - job: verify:base-images
+      artifacts: true
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      FAIL=0
+      for IMG in $(awk '/^FROM / {print $2}' Dockerfile | grep '@sha256:'); do
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --format sarif \
+          --output "${REPORTS_DIR}/base-image-sbom.sarif" \
+          "${IMG}"
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --exit-code 1 \
+          --format template \
+          --template "@scripts/trivy-junit.tpl" \
+          --output "${REPORTS_DIR}/base-image-sbom-junit.xml" \
+          "${IMG}"
+        if [ $? -ne 0 ]; then
+          FAIL=1
+        fi
+      done
+      set -e
+      exit "${FAIL}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/base-image-sbom.sarif"
+      - "${REPORTS_DIR}/base-image-sbom-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/base-image-sbom-junit.xml"
+
+# 4. IaC security & compliance scan with Checkov (Dockerfile, Helm, Ansible, GitLab CI)
+#    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
+iac:checkov:
+  stage: security
+  image:
+    name: docker.io/bridgecrew/checkov:latest@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - checkov
+        --config-file .checkov.yaml
+        -o cli -o sarif -o junitxml
+        --output-file-path "console,${REPORTS_DIR}/checkov.sarif,${REPORTS_DIR}/checkov-junit.xml"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/checkov.sarif"
+      - "${REPORTS_DIR}/checkov-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/checkov-junit.xml"
+
+# 5. SAST scan with OpenGrep (Python app, YAML, CI)
+#    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
+sast:opengrep:
+  stage: security
+  image:
+    name: docker.io/wollomatic/opengrep:latest@sha256:88d4c0ab4128dc8feb65a3a9331851473002e46a4460d504837b11fe6c1642e2
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - opengrep scan
+        --config auto
+        --error
+        --sarif-output "${REPORTS_DIR}/opengrep.sarif"
+        --junit-xml-output "${REPORTS_DIR}/opengrep-junit.xml"
+        .
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/opengrep.sarif"
+      - "${REPORTS_DIR}/opengrep-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/opengrep-junit.xml"
+
+# 6. SCA & OSS license compliance scan on locked dependencies (requirements*.lock)
+#    Fallback to docker.io (digest-pinned): cgr.dev/chainguard/trivy requires paid tier
+sca:trivy-fs:
+  stage: security
+  image:
+    name: docker.io/aquasec/trivy:0.58.2@sha256:665030f4d33a82c1e8d9d5e0453365842236723c1ee5cc3becca698268e66a56
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      trivy fs \
+        --scanners vuln,license \
+        --severity HIGH,CRITICAL \
+        --format sarif \
+        --output "${REPORTS_DIR}/trivy-sca.sarif" \
+        .
+      trivy fs \
+        --scanners vuln,license \
+        --severity HIGH,CRITICAL \
+        --exit-code 1 \
+        --format template \
+        --template "@scripts/trivy-junit.tpl" \
+        --output "${REPORTS_DIR}/trivy-sca-junit.xml" \
+        .
+      SCA_EXIT=$?
+      set -e
+      exit "${SCA_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/trivy-sca.sarif"
+      - "${REPORTS_DIR}/trivy-sca-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/trivy-sca-junit.xml"
+
+# 7. Secret detection with Gitleaks
+#    Fallback to docker.io (digest-pinned): cgr.dev/chainguard/gitleaks requires paid tier
+secrets:gitleaks:
+  stage: security
+  image:
+    name: docker.io/zricethezav/gitleaks:v8.24.2@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      gitleaks git --no-banner --redact --report-format sarif --report-path "${REPORTS_DIR}/gitleaks.sarif" .
+      SARIF_EXIT=$?
+      gitleaks git --no-banner --redact --report-format junit --report-path "${REPORTS_DIR}/gitleaks-junit.xml" .
+      JUNIT_EXIT=$?
+      set -e
+      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/gitleaks.sarif"
+      - "${REPORTS_DIR}/gitleaks-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/gitleaks-junit.xml"
+
+# ==============================================================================
+# Stage: test
+# ==============================================================================
+
+# 8. Run Python unit tests with hash-locked dependencies (Chainguard hardened Python)
+test:python:
+  stage: test
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
+    - pip install --no-cache-dir --no-deps --no-build-isolation -e .
+    - |
+      set +e
+      pytest -v --junitxml="${REPORTS_DIR}/pytest-junit.xml"
+      PYTEST_EXIT=$?
+      set -e
+      python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/pytest-junit.xml" "${REPORTS_DIR}/pytest.sarif" "pytest"
+      exit "${PYTEST_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/pytest.sarif"
+      - "${REPORTS_DIR}/pytest-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/pytest-junit.xml"
+
+# ==============================================================================
+# Stage: package (only runs after upstream base-image Cosign & SBOM verification pass)
+# ==============================================================================
+
+# 9. Build and push candidate SHA image (SemVer tag is published only after Trivy & compliance pass)
+#    Fallback to gcr.io (digest-pinned): cgr.dev/chainguard/kaniko requires paid tier
+build:distroless-image:
+  stage: package
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:c3109d5926a997b100c4343944e06c6b30a6804b2f9abe0994d3de6ef92b028e
+    entrypoint: [""]
+  needs:
+    - job: verify:base-images
+    - job: scan:base-image-sbom
+    - job: test:python
+  <<: *default_rules
+  script:
+    - mkdir -p /kaniko/.docker
+    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
+    - /kaniko/executor
+        --context "${CI_PROJECT_DIR}"
+        --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
+        --destination "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+
+# ==============================================================================
+# Stage: container-scan
+# ==============================================================================
+
+# 10. Scan the built candidate image for CVEs & generate CycloneDX SBOM (JUnit + SARIF + SBOM)
+scan:container-cve:
+  stage: container-scan
+  image:
+    name: docker.io/aquasec/trivy:0.58.2@sha256:665030f4d33a82c1e8d9d5e0453365842236723c1ee5cc3becca698268e66a56
+    entrypoint: [""]
+  needs:
+    - job: build:distroless-image
+  <<: *default_rules
+  variables:
+    TRIVY_USERNAME: "$CI_REGISTRY_USER"
+    TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      TARGET_IMAGE="${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+      set +e
+      trivy image \
+        --format cyclonedx \
+        --output "${REPORTS_DIR}/sbom.cdx.json" \
+        "${TARGET_IMAGE}"
+      trivy image \
+        --severity HIGH,CRITICAL \
+        --ignore-unfixed \
+        --format sarif \
+        --output "${REPORTS_DIR}/trivy.sarif" \
+        "${TARGET_IMAGE}"
+      trivy image \
+        --severity HIGH,CRITICAL \
+        --ignore-unfixed \
+        --exit-code 1 \
+        --format template \
+        --template "@scripts/trivy-junit.tpl" \
+        --output "${REPORTS_DIR}/trivy-junit.xml" \
+        "${TARGET_IMAGE}"
+      TRIVY_EXIT=$?
+      set -e
+      exit "${TRIVY_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/sbom.cdx.json"
+      - "${REPORTS_DIR}/trivy.sarif"
+      - "${REPORTS_DIR}/trivy-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/trivy-junit.xml"
+
+# ==============================================================================
+# Stage: ci-compliance (validate .gitlab-ci.yml itself with glsec & trusted-registry policy)
+# ==============================================================================
+
+# 11. Static security scan of .gitlab-ci.yml with glsec (JUnit + SARIF)
+#     Fallback to ghcr.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
+ci:glsec:
+  stage: ci-compliance
+  image:
+    name: ghcr.io/glsec/glsec:latest@sha256:e7883359cc681af4cd7b80aacff1fd436c878d31258415402ab5963a0b0fde30
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      glsec --config .glsec.yml --format sarif .gitlab-ci.yml > "${REPORTS_DIR}/glsec.sarif"
+      SARIF_EXIT=$?
+      glsec --config .glsec.yml --format junit .gitlab-ci.yml > "${REPORTS_DIR}/glsec-junit.xml"
+      JUNIT_EXIT=$?
+      set -e
+      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/glsec.sarif"
+      - "${REPORTS_DIR}/glsec-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/glsec-junit.xml"
+
+# 12. Trusted-registry compliance + SLSA v1.0 provenance predicate generation
+ci:gitlab-compliance:
+  stage: ci-compliance
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      COMPLIANCE_EXIT=0
+      if command -v gitlab-compliance >/dev/null 2>&1; then
+        gitlab-compliance -f compliance/ -p .gitlab-ci.yml --junit-xml "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+        COMPLIANCE_EXIT=$?
+        if [ -f "${REPORTS_DIR}/gitlab-compliance-junit.xml" ]; then
+          python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/gitlab-compliance-junit.xml" "${REPORTS_DIR}/gitlab-compliance.sarif" "gitlab-compliance"
+        fi
+      fi
+      python3 scripts/check_trusted_registries.py \
+        "${REPORTS_DIR}/trusted-registries-junit.xml" \
+        "${REPORTS_DIR}/trusted-registries.sarif"
+      REGISTRY_EXIT=$?
+      python3 scripts/generate_slsa_provenance.py \
+        "${REPORTS_DIR}/slsa-provenance.json" \
+        "container-image-and-helm-chart"
+      set -e
+      if [ "${COMPLIANCE_EXIT}" -ne 0 ] || [ "${REGISTRY_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/gitlab-compliance.sarif"
+      - "${REPORTS_DIR}/gitlab-compliance-junit.xml"
+      - "${REPORTS_DIR}/trusted-registries.sarif"
+      - "${REPORTS_DIR}/trusted-registries-junit.xml"
+      - "${REPORTS_DIR}/slsa-provenance.json"
+    reports:
+      junit:
+        - "${REPORTS_DIR}/trusted-registries-junit.xml"
+
+# ==============================================================================
+# Stage: release (publish SemVer image + OCI Helm chart, Cosign sign & SLSA/SBOM attest)
+# ==============================================================================
+
+# 13. Promote verified SHA image to SemVer tag so Kargo Warehouse can create Freight
+release:publish-semver-tag:
+  stage: release
+  image:
+    name: cgr.dev/chainguard/crane:latest-dev@sha256:18c91be2a0dd9d75aa0c436de5f6cd65eb19da4a18a2a89d5037dd58fd8f668d
+    entrypoint: [""]
+  needs:
+    - job: build:distroless-image
+    - job: scan:container-cve
+    - job: ci:glsec
+    - job: ci:gitlab-compliance
+  script:
+    - crane auth login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+    - crane tag "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}" "${CI_COMMIT_TAG}"
+    - crane digest "${IMAGE_REPO}:${CI_COMMIT_TAG}" > image.digest
+  artifacts:
+    paths:
+      - image.digest
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# 14. Package and push Helm chart as an OCI artifact to GitLab Container Registry
+release:publish-helm-oci:
+  stage: release
+  image:
+    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    entrypoint: [""]
+  needs:
+    - job: lint:helm
+    - job: ci:glsec
+    - job: ci:gitlab-compliance
+  script:
+    - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+    - CHART_VER="${CI_COMMIT_TAG#v}"
+    - helm package "${HELM_CHART_PATH}" --version "${CHART_VER}" --app-version "${CI_COMMIT_TAG}"
+    - helm push "guestbook-${CHART_VER}.tgz" "oci://${IMAGE_REPO}/charts" 2>&1 | tee helm-push.log
+    - awk '/Digest:/ {print $2}' helm-push.log > chart.digest
+  artifacts:
+    paths:
+      - chart.digest
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# 15. Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for image, SBOM, and Helm chart
+release:sign-and-attest:
+  stage: release
+  image:
+    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    entrypoint: [""]
+  needs:
+    - job: release:publish-semver-tag
+      artifacts: true
+    - job: release:publish-helm-oci
+      artifacts: true
+    - job: scan:container-cve
+      artifacts: true
+    - job: ci:gitlab-compliance
+      artifacts: true
+  id_tokens:
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  script:
+    - cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+    - IMAGE_DIGEST="$(cat image.digest)"
+    - CHART_DIGEST="$(cat chart.digest)"
+    # 1. Sign container image + attest CycloneDX SBOM + attest SLSA v1.0 Provenance
+    - cosign sign --yes "${IMAGE_REPO}@${IMAGE_DIGEST}"
+    - cosign attest --yes --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+    - cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+    # 2. Sign the CycloneDX SBOM file itself as a downloadable Sigstore bundle
+    - cosign sign-blob --yes --bundle "${REPORTS_DIR}/sbom.cdx.json.sigstore.json" "${REPORTS_DIR}/sbom.cdx.json"
+    # 3. Sign OCI Helm chart + attest SLSA v1.0 Provenance
+    - cosign sign --yes "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+    - cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/sbom.cdx.json"
+      - "${REPORTS_DIR}/sbom.cdx.json.sigstore.json"
+      - "${REPORTS_DIR}/slsa-provenance.json"
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# ==============================================================================
+# Stage: deploy (pre-deploy Cosign + SLSA + SBOM + Helm verification -> helm upgrade)
+# ==============================================================================
+
+# 16. Verify container image & OCI Helm chart signatures, SBOM, and SLSA v1.0 provenance before deploy
+verify:pre-deploy:
+  stage: deploy
+  image:
+    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    entrypoint: [""]
+  script:
+    - |
+      if [ -z "${TARGET_ENV:-}" ] || [ -z "${IMAGE_TAG:-}" ]; then
+        echo "TARGET_ENV and IMAGE_TAG are required" >&2
+        exit 1
+      fi
+      cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+      IMAGE_DIGEST="$(awk '/digest:/ {gsub(/"/, "", $2); print $2}' "envs/${TARGET_ENV}/values.yaml")"
+      IDENTITY_RE="^${CI_PROJECT_URL}//\\.gitlab-ci\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$"
+      # Verify container image signature, CycloneDX SBOM attestation, and SLSA v1.0 provenance
+      cosign verify \
+        --certificate-oidc-issuer="https://gitlab.com" \
+        --certificate-identity-regexp="${IDENTITY_RE}" \
+        "${IMAGE_REPO}@${IMAGE_DIGEST}"
+      cosign verify-attestation \
+        --type cyclonedx \
+        --certificate-oidc-issuer="https://gitlab.com" \
+        --certificate-identity-regexp="${IDENTITY_RE}" \
+        "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+      cosign verify-attestation \
+        --type https://slsa.dev/provenance/v1 \
+        --certificate-oidc-issuer="https://gitlab.com" \
+        --certificate-identity-regexp="${IDENTITY_RE}" \
+        "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+      # Verify OCI Helm chart signature & SLSA v1.0 provenance
+      CHART_VER="${IMAGE_TAG#v}"
+      cosign verify \
+        --certificate-oidc-issuer="https://gitlab.com" \
+        --certificate-identity-regexp="${IDENTITY_RE}" \
+        "${IMAGE_REPO}/charts/guestbook:${CHART_VER}"
+      cosign verify-attestation \
+        --type https://slsa.dev/provenance/v1 \
+        --certificate-oidc-issuer="https://gitlab.com" \
+        --certificate-identity-regexp="${IDENTITY_RE}" \
+        "${IMAGE_REPO}/charts/guestbook:${CHART_VER}" >/dev/null
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" && $TARGET_ENV'
+
+# 17. Deploy verified OCI Helm chart (only runs if verify:pre-deploy succeeds)
+deploy:helm:
+  stage: deploy
+  image:
+    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    entrypoint: [""]
+  needs:
+    - job: verify:pre-deploy
+  environment:
+    name: $TARGET_ENV
+  script:
+    - |
+      if [ -z "${TARGET_ENV:-}" ]; then
+        echo "TARGET_ENV is required (dev, staging, or prod)" >&2
+        exit 1
+      fi
+      grep -q "tag: \"${IMAGE_TAG}\"" "envs/${TARGET_ENV}/values.yaml" || grep -q "tag: ${IMAGE_TAG}" "envs/${TARGET_ENV}/values.yaml"
+      helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+      CHART_VER="${IMAGE_TAG#v}"
+      helm upgrade --install "guestbook-${TARGET_ENV}" "oci://${IMAGE_REPO}/charts/guestbook" \
+        --version "${CHART_VER}" \
+        --namespace "guestbook-${TARGET_ENV}" \
+        --create-namespace \
+        -f "envs/${TARGET_ENV}/values.yaml" \
+        --atomic \
+        --timeout 5m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" && $TARGET_ENV'

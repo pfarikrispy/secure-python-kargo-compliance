@@ -1,0 +1,110 @@
+# Guestbook Python App (Hardened Container + Helm + GitLab CI)
+
+A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Chainguard hardened image** (`cgr.dev/chainguard/python@sha256:...`), verified upstream and keyless-signed with **Cosign + signed CycloneDX SBOM + SLSA v1.0 Provenance**, deployed via a signed OCI **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
+
+> Legacy cloud VM deployment assets (`deploy/` and `envs/*/{release.yaml,config.yaml,inventory.ini}`) are preserved from the initial VM-based milestone (`v1.0.0`). See [evolution.md](./evolution.md) for the full chronological file tree and [CHANGELOG.md](./CHANGELOG.md) for release notes.
+
+## Environment Separation by Folder (Not Branches)
+
+All environments live on `main` in dedicated folders (`replicaCount: 1` across all environments with create-before-destroy rolling updates):
+
+```text
+envs/
+├── dev/values.yaml       # Managed by Kargo (direct commit -> main, tag + digest)
+├── staging/values.yaml   # Managed by Kargo (GitLab Merge Request -> main, tag + digest)
+└── prod/values.yaml      # Managed by Kargo (approval-gated GitLab MR -> main, tag + digest)
+```
+
+## Application Security (`app/main.py`)
+
+- **Security HTTP Headers**: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **CSRF Protection**: Double-submit `HttpOnly` / `SameSite=Lax` cookie (`guestbook_csrf`) + hidden form field / `X-CSRF-Token` header verified with `hmac.compare_digest` on `POST /entries` (`403` on missing/invalid token).
+- **Rate Limiting & Body Cap**: Thread-safe sliding-window per-client-IP rate limiter on `POST /entries` and `POST /api/entries` (`429 Too Many Requests` + `Retry-After`, configurable via `GUESTBOOK_RATE_LIMIT_PER_MIN`, default `30`), plus `16 KiB` `MAX_CONTENT_LENGTH`.
+
+Endpoints: `GET /`, `POST /entries`, `GET/POST /api/entries`, `GET /healthz`, `GET /version`.
+
+## Python 3.13 & Locked Dependencies
+
+Direct dependencies are pinned in `pyproject.toml` (`requires-python = ">=3.13,<3.14"`) and locked with multi-platform SHA-256 hashes:
+- `requirements.lock` — Runtime dependencies (used by `Dockerfile` with `pip install --no-deps --require-hashes`)
+- `requirements-dev.lock` — Runtime + test dependencies (used by GitLab CI `test:python`)
+- `pylock.toml` / `pylock.dev.toml` — PEP 751 lockfiles generated via `python3.13 -m pip lock`
+
+### Running Locally
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install --no-deps --require-hashes -r requirements-dev.lock
+pip install --no-deps --no-build-isolation -e .
+pytest -v
+GUESTBOOK_ENV=dev guestbook
+```
+
+## Hardened Container Image (`cgr.dev` / Digest-Pinned)
+
+`Dockerfile` uses a two-stage build with digest-pinned Chainguard hardened Python images (no mutable tags):
+- **Builder**: `cgr.dev/chainguard/python@sha256:debc96ce...` (`latest-dev`, Python 3.13 — installs hash-verified packages from `requirements.lock`)
+- **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
+
+```bash
+docker build -t registry.gitlab.com/example-group/guestbook-app:v3.0.0 .
+docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
+  registry.gitlab.com/example-group/guestbook-app:v3.0.0
+```
+
+## Hardened Helm Chart (`charts/guestbook/`)
+
+Enforces CKAD & Checkov security controls (**0 skipped checks**, including `CKV_K8S_43`):
+- `runAsNonRoot: true`, `runAsUser/Group/fsGroup: 65532`, `seccompProfile: RuntimeDefault`
+- `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`
+- `automountServiceAccountToken: false` on both `ServiceAccount` and Pod spec
+- `image.pullPolicy: Always`, immutable `image.digest` pinning, explicit non-`default` namespaces (`guestbook-{dev,staging,prod}`), and `/healthz` probes
+- `NetworkPolicy` (default-deny ingress/egress; Ingress controller → `8080` and kube-system DNS `53`), `PodDisruptionBudget` (`maxUnavailable: 1`), `topologySpreadConstraints`, and create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`)
+- Admission-time Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance enforcement policy in `compliance/kyverno-verify-images.yaml`
+
+```bash
+helm lint charts/guestbook
+helm template guestbook-dev charts/guestbook -f envs/dev/values.yaml
+helm template guestbook-staging charts/guestbook -f envs/staging/values.yaml
+helm template guestbook-prod charts/guestbook -f envs/prod/values.yaml
+```
+
+## GitLab CI Pipeline (`.gitlab-ci.yml`)
+
+Every CI job image is pinned to a verified `@sha256:...` digest (kept updated via `renovate.json`), and all lint, security, SCA, test, CVE, and compliance jobs publish artifacts (`when: always`, 30-day expiry) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
+
+| Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
+| :--- | :--- | :--- | :--- |
+| `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.12.0-debian@sha256:...` *(fallback)* | Lints all Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) → `hadolint.{sarif,-junit.xml}` |
+| `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
+| `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
+| `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & signed SPDX SBOM attestations on all `Dockerfile` base images before build |
+| `security` | `scan:base-image-sbom` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | Scans authentic upstream base images for `HIGH,CRITICAL` CVEs (authenticity != vulnerability-free) → `base-image-sbom.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:latest@sha256:...` *(fallback)* | Scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
+| `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
+| `security` | `sca:trivy-fs` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | SCA CVE & OSS license scan on lockfiles → `trivy-sca.{sarif,-junit.xml}` |
+| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.24.2@sha256:...` *(fallback)* | Scans Git history for secrets (`--redact`) → `gitleaks.{sarif,-junit.xml}` |
+| `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
+| `package` | `build:distroless-image` | `gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:...` *(fallback)* | Rootless build & push of candidate `:$CI_COMMIT_SHORT_SHA` image |
+| `container-scan` | `scan:container-cve` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image (`HIGH,CRITICAL`) → `trivy.{sarif,-junit.xml}` |
+| `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
+| `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` (+ `gitlab-compliance` if present; zero unpinned runtime `pip install`) → `trusted-registries.{sarif,-junit.xml}` |
+| `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev@sha256:...` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
+| `release` | `release:publish-helm-oci` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Packages & pushes Helm chart as OCI artifact (`oci://<registry>/charts/guestbook`) |
+| `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for container image, signed SBOM blob (`sbom.cdx.json.sigstore.json`), and OCI Helm chart |
+| `deploy` | `verify:pre-deploy` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies container image & OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before deploy |
+| `deploy` | `deploy:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Deploys verified OCI Helm chart (`helm upgrade --install --atomic`) triggered by Kargo |
+
+## Governance (`CODEOWNERS` & Renovate)
+
+- `.gitlab/CODEOWNERS` is pre-filled with sections for Security & Compliance, CI/CD, Production Promotions, and Application/Helm — **currently commented out** until branch protection is enabled.
+- `renovate.json` enables automated `@sha256` digest pinning for `Dockerfile` and `.gitlab-ci.yml`.
+
+### Running Compliance Checks Locally
+
+```bash
+checkov --config-file .checkov.yaml
+python3.13 scripts/check_dockerfile_digests.py
+python3.13 scripts/check_trusted_registries.py
+```

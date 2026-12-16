@@ -1,0 +1,38 @@
+# Managed by Akuity Kargo (updated via GitLab Merge Request -> main)
+namespace: guestbook-staging
+replicaCount: 1
+
+image:
+  repository: registry.gitlab.com/example-group/guestbook-app
+  tag: "v1.0.0"
+  digest: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+gunicorn:
+  workers: 4
+  logLevel: info
+
+env:
+  GUESTBOOK_ENV: staging
+  GUESTBOOK_VERSION: "v1.0.0"
+  GUESTBOOK_COMMIT: "initial"
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: guestbook-staging.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+persistence:
+  enabled: true
+  size: 2Gi

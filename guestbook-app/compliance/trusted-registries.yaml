@@ -1,0 +1,18 @@
+# Trusted hardened container registry policy for guestbook-app
+# Used by scripts/check_trusted_registries.py to report JUnit + SARIF findings in GitLab CI.
+
+trusted_registries:
+  - dhi.io/
+  - cgr.dev/
+  - registry.gitlab.com/
+
+# Approved fallback images (verified via crane that no public free equivalent
+# exists in dhi.io or cgr.dev; all pinned by immutable @sha256 digest).
+approved_fallbacks:
+  docker.io/hadolint/hadolint: "No free hardened equivalent in dhi.io or cgr.dev"
+  docker.io/bridgecrew/checkov: "No free hardened equivalent in dhi.io or cgr.dev"
+  docker.io/wollomatic/opengrep: "No free hardened equivalent in dhi.io or cgr.dev"
+  docker.io/aquasec/trivy: "cgr.dev/chainguard/trivy requires paid tier; digest-pinned upstream fallback"
+  docker.io/zricethezav/gitleaks: "cgr.dev/chainguard/gitleaks requires paid tier; digest-pinned upstream fallback"
+  gcr.io/kaniko-project/executor: "cgr.dev/chainguard/kaniko requires paid tier; digest-pinned upstream fallback"
+  ghcr.io/glsec/glsec: "No free hardened equivalent in dhi.io or cgr.dev"

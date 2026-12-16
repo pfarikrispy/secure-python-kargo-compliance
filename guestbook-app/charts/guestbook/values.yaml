@@ -1,0 +1,110 @@
+namespace: guestbook-dev
+replicaCount: 1
+
+# Create-before-destroy rolling update (new pod becomes Ready before old pod terminates)
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+image:
+  repository: registry.gitlab.com/example-group/guestbook-app
+  pullPolicy: Always
+  tag: "v1.0.0"
+  # Updated automatically by Kargo from imageFrom(vars.imageRepo).Digest
+  digest: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: false
+  name: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+pdb:
+  enabled: true
+  # Safe for single-replica deployments (allows voluntary node drains)
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+
+env:
+  GUESTBOOK_ENV: dev
+  GUESTBOOK_PORT: "8080"
+  GUESTBOOK_DB_PATH: /var/lib/guestbook/guestbook.db
+  GUESTBOOK_VERSION: "v1.0.0"
+  GUESTBOOK_COMMIT: "initial"
+  GUESTBOOK_RATE_LIMIT_PER_MIN: "30"
+
+gunicorn:
+  workers: 2
+  logLevel: info
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: guestbook-dev.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 192Mi
+
+persistence:
+  enabled: false
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 5
+    periodSeconds: 15
+  readiness:
+    path: /healthz
+    initialDelaySeconds: 3
+    periodSeconds: 10

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "guestbook-app"
+version = "3.1.0"
+description = "Python Guestbook app deployed to cloud VMs and promoted via Akuity Kargo"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "Flask==3.1.3",
+    "PyYAML==6.0.5",
+    "gunicorn==23.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.4.2",
+]
+
+[project.scripts]
+guestbook = "app.main:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

@@ -1,0 +1,30 @@
+# ==============================================================================
+# GitLab CODEOWNERS for guestbook-app
+# ==============================================================================
+# STATUS: DISABLED (all rules are commented out).
+# To enable, uncomment the sections/rules below and enable
+# "Require approval from code owners" in Settings -> Repository -> Protected branches.
+# ==============================================================================
+
+# [Security & Compliance]
+# /Dockerfile                              @security-team @platform-team
+# /.hadolint.yaml                          @security-team @platform-team
+# /.checkov.yaml                           @security-team @platform-team
+# /.glsec.yml                              @security-team @platform-team
+# /compliance/                             @security-team
+# /scripts/                                @security-team @platform-team
+
+# [CI/CD Pipelines]
+# /.gitlab-ci.yml                          @platform-team @security-team
+# /renovate.json                           @platform-team
+
+# [Production Promotions]
+# /envs/prod/                              @sre-team @release-managers
+# /envs/staging/                           @platform-team
+
+# [Application & Helm]
+# /app/                                    @app-developers
+# /charts/guestbook/                       @platform-team @app-developers
+# /pyproject.toml                          @app-developers @security-team
+# /requirements*.lock                      @app-developers @security-team
+# /pylock*.toml                            @app-developers @security-team

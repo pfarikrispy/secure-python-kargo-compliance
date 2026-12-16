@@ -1,0 +1,12 @@
+# Checkov IaC security configuration for guestbook-app
+# All checks enabled (including CKV_K8S_43 image digest pinning)
+directory:
+  - .
+framework:
+  - dockerfile
+  - helm
+  - ansible
+  - gitlab_ci
+compact: true
+quiet: false
+soft-fail: false

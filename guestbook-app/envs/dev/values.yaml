@@ -1,0 +1,37 @@
+# Managed by Akuity Kargo (updated directly on main via promote-direct PromotionTask)
+namespace: guestbook-dev
+replicaCount: 1
+
+image:
+  repository: registry.gitlab.com/example-group/guestbook-app
+  tag: "v1.0.0"
+  digest: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+gunicorn:
+  workers: 2
+  logLevel: debug
+
+env:
+  GUESTBOOK_ENV: dev
+  GUESTBOOK_VERSION: "v1.0.0"
+  GUESTBOOK_COMMIT: "initial"
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: guestbook-dev.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 192Mi
+
+persistence:
+  enabled: false

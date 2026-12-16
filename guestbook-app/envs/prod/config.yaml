@@ -1,0 +1,14 @@
+environment: prod
+cloud:
+  provider: gcp # or aws / azure
+  region: us-central1
+  machine_type: n2-standard-2
+  instance_group: guestbook-prod-mig
+  rollout_strategy: canary-rolling
+
+app:
+  port: 8080
+  gunicorn_workers: 8
+  log_level: WARNING
+  db_path: /var/lib/guestbook/guestbook-prod.db
+  public_url: https://guestbook.example.com

@@ -1,0 +1,129 @@
+# Changelog
+
+All notable changes to `guestbook-app` are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [3.1.0] - 2026-12-16
+
+### Added
+- Comprehensive end-to-end SDLC Mermaid flowchart in workspace `README.md` mapping Git commit, lint/security/upstream verification, SLSA v1.0 provenance, Cosign signing & attestation, Kargo promotion, pre-deploy verification, and Kyverno runtime admission.
+
+### Changed
+- Updated `evolution.md`, `pyproject.toml` (`3.1.0`), and `charts/guestbook/Chart.yaml` (`version: 0.4.1`, `appVersion: "3.1.0"`).
+
+## [3.0.0] - 2026-12-16
+
+### Added
+- **Upstream Artifact Verification (`verify:base-images` + `scan:base-image-sbom`)**: Verifies Cosign keyless signatures and signed SPDX SBOM attestations on all `Dockerfile` base images before building, then scans those authentic base images with Trivy (`HIGH,CRITICAL`) publishing JUnit + SARIF reports.
+- **SLSA v1.0 Provenance (`scripts/generate_slsa_provenance.py` + `tests/test_slsa_provenance.py`)**: Generates `https://slsa.dev/provenance/v1` predicates recording GitLab CI build parameters and resolved digests (`Dockerfile` base images, `requirements.lock`, `Chart.yaml`), plus `RUNNER_GENERATE_ARTIFACTS_METADATA: "true"`.
+- **Signed SBOM & Signed OCI Helm Charts (`release:publish-helm-oci` + `release:sign-and-attest`)**: Packages and pushes `charts/guestbook` as an OCI Helm chart, signs the container image, signs the CycloneDX SBOM blob (`sbom.cdx.json.sigstore.json`), signs the OCI Helm chart, and attaches CycloneDX SBOM + SLSA v1.0 Provenance attestations via GitLab OIDC.
+- **Pre-Deploy Verification (`verify:pre-deploy`)**: Verifies container image and OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before `deploy:helm` deploys the verified OCI chart.
+
+### Changed
+- Updated `compliance/kyverno-verify-images.yaml` to enforce Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance at Kubernetes admission time.
+- Updated `README.md`, `evolution.md`, workspace `README.md`, `pyproject.toml` (`3.0.0`), and `charts/guestbook/Chart.yaml` (`version: 0.4.0`, `appVersion: "3.0.0"`).
+
+## [2.1.0] - 2026-12-15
+
+### Added
+- `scripts/check_dockerfile_digests.py` and CI job `lint:dockerfile-digests` enforcing immutable `@sha256:` digests across all `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile` files, publishing JUnit XML and SARIF 2.1.0 artifacts.
+- Unit tests for Dockerfile digest enforcement in `tests/test_dockerfile_digests.py`.
+
+### Changed
+- Pinned `Dockerfile` `FROM` base images to verified Chainguard SHA-256 digests (`cgr.dev/chainguard/python@sha256:...`) with version comments.
+- Updated `lint:hadolint` to automatically discover and lint all `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile` files.
+- Updated `README.md`, `evolution.md`, and workspace `README.md`.
+
+## [2.0.1] - 2026-12-15
+
+### Changed
+- Updated `README.md`, `evolution.md`, and workspace `README.md` with full `v2.0.0` documentation (digest pinning, Cosign/SBOM/Kyverno, SCA/licenses, `NetworkPolicy`/`PDB`/`topologySpreadConstraints`, commented `CODEOWNERS`, Renovate, CSRF, security headers, and rate limiting).
+
+## [2.0.0] - 2026-12-15
+
+### Added
+- Keyless Cosign image signing and CycloneDX SBOM attestation (`release:sign-and-attest` via GitLab OIDC) plus Kyverno `ClusterPolicy` (`compliance/kyverno-verify-images.yaml`).
+- SCA & OSS license scanning (`sca:trivy-fs`) publishing JUnit and SARIF artifacts.
+- `NetworkPolicy` (`charts/guestbook/templates/networkpolicy.yaml`), `PodDisruptionBudget` (`charts/guestbook/templates/pdb.yaml`), and `topologySpreadConstraints` in `deployment.yaml`.
+- Commented-out `.gitlab/CODEOWNERS` and `renovate.json` (`pinDigests: true`).
+- Application security headers (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), CSRF double-submit protection on `POST /entries`, `16 KiB` body cap, and sliding-window rate limiting (`429` + `Retry-After`) with unit tests.
+
+### Changed
+- Pinned all CI job images to live, verified `@sha256:` digests; removed unpinned runtime `pip install` in `ci:gitlab-compliance`.
+- Enabled all Checkov checks with zero skips (including `CKV_K8S_43` image digest pinning).
+- Standardized all environments (`dev`, `staging`, `prod`) to `replicaCount: 1` with create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`).
+
+## [1.7.0] - 2026-12-15
+
+### Added
+- `release:publish-semver-tag` job (`cgr.dev/chainguard/crane:latest-dev`) that promotes the candidate SHA image to `$CI_COMMIT_TAG` only after `scan:container-cve`, `ci:glsec`, and `ci:gitlab-compliance` pass, gating Kargo Warehouse Freight creation.
+- Chronological project evolution file tree in `evolution.md` and `CHANGELOG.md`.
+
+### Changed
+- `build:distroless-image` now pushes only the candidate `:$CI_COMMIT_SHORT_SHA` tag; `scan:container-cve` scans the candidate SHA image before SemVer publication.
+- Updated `README.md` with full documentation covering Python 3.13, lockfiles, `dhi.io`/`cgr.dev` hardened images, OSS security/linting jobs, compliance checks, and CI release gating.
+
+## [1.6.0] - 2026-12-15
+
+### Added
+- Trusted hardened registry policy (`compliance/trusted-registries.yaml`) prioritizing `dhi.io/`, `cgr.dev/`, and `registry.gitlab.com/` with documented fallback exceptions.
+- Automated trusted-registry compliance checker (`scripts/check_trusted_registries.py`) emitting JUnit XML (`reports/trusted-registries-junit.xml`) and SARIF 2.1.0 (`reports/trusted-registries.sarif`).
+- BDD trusted-registry scenario in `compliance/gitlab-ci.feature`.
+
+### Changed
+- Wired trusted-registry compliance checks and artifacts into the `ci:gitlab-compliance` GitLab CI job.
+
+## [1.5.0] - 2026-12-15
+
+### Added
+- Portable Trivy JUnit XML template (`scripts/trivy-junit.tpl`) compatible with hardened Trivy container images.
+
+### Changed
+- Migrated `Dockerfile` to Docker Hardened Images (`dhi.io/python:3.13-dev` → `dhi.io/python:3.13`, non-root UID `65532`, SLSA L3 provenance + SBOM + VEX).
+- Prioritized `dhi.io` and `cgr.dev/chainguard/*` hardened images across `.gitlab-ci.yml` (`python`, `helm`, `kaniko`, `trivy`, `gitleaks`), falling back to `docker.io`/`ghcr.io` only where no free hardened equivalent exists.
+- Restricted `.hadolint.yaml` `trustedRegistries` to `dhi.io`, `cgr.dev`, and `registry.gitlab.com`.
+
+## [1.4.0] - 2026-12-15
+
+### Added
+- `ci-compliance` stage in `.gitlab-ci.yml` running `glsec` and `gitlab-compliance` against `.gitlab-ci.yml` itself with JUnit and SARIF artifact publishing.
+- `.glsec.yml` configuration and `compliance/gitlab-ci.feature` BDD policy definitions.
+
+## [1.3.0] - 2026-12-15
+
+### Added
+- OSS linting and security scanning in `.gitlab-ci.yml`: Hadolint, Checkov, OpenGrep, Gitleaks, and Trivy container CVE scanning (`HIGH,CRITICAL`).
+- `.checkov.yaml` and `.hadolint.yaml` configurations.
+- Stdlib report converters (`scripts/sarif_to_junit.py`, `scripts/junit_to_sarif.py`) so all CI checks publish both JUnit XML and SARIF 2.1.0 artifacts.
+
+### Changed
+- Hardened `Dockerfile` with a Python-native `HEALTHCHECK` (`CKV_DOCKER_2`).
+- Hardened `charts/guestbook/` templates and `envs/*/values.yaml` (`image.pullPolicy: Always`, `automountServiceAccountToken: false` on Pod spec, explicit non-`default` namespaces, optional `image.digest`).
+
+## [1.2.0] - 2026-12-15
+
+### Added
+- Multi-platform SHA-256 hash-locked dependency files (`requirements.lock`, `requirements-dev.lock`) and PEP 751 lockfiles (`pylock.toml`, `pylock.dev.toml`).
+
+### Changed
+- Upgraded Python runtime and container base from Python 3.11 to Python 3.13 (`pyproject.toml`, `Dockerfile`, `.gitlab-ci.yml`, `deploy/ansible/deploy.yml`).
+- Pinned direct dependencies (`Flask==3.1.3`, `PyYAML==6.0.5`, `gunicorn==23.0.0`, `pytest==8.4.2`) and enforced `--no-deps --require-hashes` installs.
+
+## [1.1.0] - 2026-12-15
+
+### Added
+- Multi-stage distroless `Dockerfile` and `.dockerignore`.
+- Hardened Helm chart (`charts/guestbook/`) and folder-based Helm values (`envs/dev/values.yaml`, `envs/staging/values.yaml`, `envs/prod/values.yaml`).
+- GitLab CI pipeline (`.gitlab-ci.yml`) with `pytest`, `helm lint`/`template`, rootless Kaniko image builds, and triggered `helm upgrade --install --atomic` deployments.
+
+### Removed
+- GitHub Actions workflow (`.github/workflows/deploy-vm.yml`) following migration to GitLab.
+
+## [1.0.0] - 2026-12-15
+
+### Added
+- Initial Python/Flask Guestbook web application (`app/main.py`, `tests/test_app.py`) with `/`, `/api/entries`, `/healthz`, and `/version` endpoints.
+- Folder-based environment separation on `main` (`envs/dev/`, `envs/staging/`, `envs/prod/`).
+- Cloud VM deployment assets (`deploy/ansible/deploy.yml`, `deploy/systemd/guestbook.service`, `deploy/scripts/deploy-vm.sh`).
