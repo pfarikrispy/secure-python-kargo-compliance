@@ -13,7 +13,7 @@ flowchart LR
 
 ## What Happens in Each Promotion Stage
 
-Every promotion task begins with a tag-filtered **`verify-ci-passed` HTTP gate** querying GitLab's Pipelines API (`GET /api/v4/projects/<id>/pipelines?sha=<commit>&ref=<tag>&status=success`) to guarantee the full tag + Trivy + compliance + release pipeline succeeded before mutating Git or deploying. Each promotion updates **both `image.tag` and immutable `image.digest`** in `envs/<env>/values.yaml`.
+Every promotion task begins with a tag-filtered **`verify-ci-passed` HTTP gate** querying GitLab's Pipelines API (`GET /api/v4/projects/<id>/pipelines?sha=<commit>&ref=<tag>&status=success`) to guarantee the full tag + upstream base-image verification + Trivy + compliance + Cosign/SLSA release pipeline succeeded before mutating Git or deploying. Each promotion updates **both `image.tag` and immutable `image.digest`** in `envs/<env>/values.yaml`, and the triggered GitLab deploy pipeline verifies Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance for both the container image and the OCI Helm chart (`verify:pre-deploy`) prior to `helm upgrade`.
 
 | Stage | Freight Source | GitLab Strategy (Folder on `main`) | Helm Rollout | Post-Promotion Verification |
 | :--- | :--- | :--- | :--- | :--- |

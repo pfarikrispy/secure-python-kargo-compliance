@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-16
+
+### Changed
+- Updated `README.md` and aligned release with `guestbook-app` `v3.0.0` (end-to-end upstream Cosign + SBOM verification, SLSA v1.0 Provenance, signed OCI Helm charts, pre-deploy Cosign verification, and Kyverno SLSA enforcement).
+
 ## [2.1.0] - 2026-12-15
 
 ### Changed
