@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-16
+
+### Security
+- Upgraded and pinned `gunicorn` from `23.0.0` to `27.0.1`, gaining RFC 9110 / RFC 9112 HTTP request smuggling & DoS protections (`CVE-2026-134821` / `CVE-2026-134822`) and graceful `SIGTERM` keep-alive draining (`Connection: close`).
+
+### Changed
+- Regenerated `pylock.toml`, `pylock.dev.toml`, `requirements.lock` (reduced from 10 to 9 runtime packages as Gunicorn 26+ dropped `packaging`), and `requirements-dev.lock` with multi-platform SHA-256 hashes.
+- Updated `evolution.md`, `pyproject.toml` (`3.3.0`), and `charts/guestbook/Chart.yaml` (`version: 0.5.0`, `appVersion: "3.3.0"`).
+
 ## [3.2.1] - 2026-12-16
 
 ### Security
