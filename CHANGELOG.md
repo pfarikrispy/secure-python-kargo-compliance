@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+### Added
+- Comprehensive end-to-end SDLC Mermaid flowchart in workspace `README.md` documenting Kargo's role across CI gates, SLSA v1.0 provenance, Cosign signing, pre-deploy verification, and Kubernetes admission.
+
 ## [3.0.0] - 2026-12-16
 
 ### Changed
