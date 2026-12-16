@@ -1,6 +1,6 @@
 # Guestbook Python App (Hardened Container + Helm + GitLab CI)
 
-A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Chainguard hardened image** (`cgr.dev/chainguard/python@sha256:...`), keyless-signed with **Cosign + CycloneDX SBOM attestation**, deployed via a hardened **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
+A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Chainguard hardened image** (`cgr.dev/chainguard/python@sha256:...`), verified upstream and keyless-signed with **Cosign + signed CycloneDX SBOM + SLSA v1.0 Provenance**, deployed via a signed OCI **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
 
 > Legacy cloud VM deployment assets (`deploy/` and `envs/*/{release.yaml,config.yaml,inventory.ini}`) are preserved from the initial VM-based milestone (`v1.0.0`). See [evolution.md](./evolution.md) for the full chronological file tree and [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
@@ -48,9 +48,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v2.1.0 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v3.0.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v2.1.0
+  registry.gitlab.com/example-group/guestbook-app:v3.0.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -61,7 +61,7 @@ Enforces CKAD & Checkov security controls (**0 skipped checks**, including `CKV_
 - `automountServiceAccountToken: false` on both `ServiceAccount` and Pod spec
 - `image.pullPolicy: Always`, immutable `image.digest` pinning, explicit non-`default` namespaces (`guestbook-{dev,staging,prod}`), and `/healthz` probes
 - `NetworkPolicy` (default-deny ingress/egress; Ingress controller → `8080` and kube-system DNS `53`), `PodDisruptionBudget` (`maxUnavailable: 1`), `topologySpreadConstraints`, and create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`)
-- Admission-time signature & SBOM enforcement policy in `compliance/kyverno-verify-images.yaml`
+- Admission-time Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance enforcement policy in `compliance/kyverno-verify-images.yaml`
 
 ```bash
 helm lint charts/guestbook
@@ -79,6 +79,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `lint` | `lint:hadolint` | `docker.io/hadolint/hadolint:v2.12.0-debian@sha256:...` *(fallback)* | Lints all Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) → `hadolint.{sarif,-junit.xml}` |
 | `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
+| `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & signed SPDX SBOM attestations on all `Dockerfile` base images before build |
+| `security` | `scan:base-image-sbom` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | Scans authentic upstream base images for `HIGH,CRITICAL` CVEs (authenticity != vulnerability-free) → `base-image-sbom.{sarif,-junit.xml}` |
 | `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:latest@sha256:...` *(fallback)* | Scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
 | `security` | `sca:trivy-fs` | `docker.io/aquasec/trivy:0.58.2@sha256:...` *(fallback)* | SCA CVE & OSS license scan on lockfiles → `trivy-sca.{sarif,-junit.xml}` |
@@ -89,8 +91,10 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` (+ `gitlab-compliance` if present; zero unpinned runtime `pip install`) → `trusted-registries.{sarif,-junit.xml}` |
 | `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev@sha256:...` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
-| `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Keyless Cosign image signing + CycloneDX SBOM attestation via GitLab OIDC (`id_tokens`) |
-| `deploy` | `deploy:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Triggered by Kargo via GitLab Pipeline Trigger API (`helm upgrade --install --atomic`) |
+| `release` | `release:publish-helm-oci` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Packages & pushes Helm chart as OCI artifact (`oci://<registry>/charts/guestbook`) |
+| `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for container image, signed SBOM blob (`sbom.cdx.json.sigstore.json`), and OCI Helm chart |
+| `deploy` | `verify:pre-deploy` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies container image & OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before deploy |
+| `deploy` | `deploy:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Deploys verified OCI Helm chart (`helm upgrade --install --atomic`) triggered by Kargo |
 
 ## Governance (`CODEOWNERS` & Renovate)
 

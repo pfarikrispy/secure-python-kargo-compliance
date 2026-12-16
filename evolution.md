@@ -407,6 +407,38 @@ kargo-promotion-config/
 
 ---
 
+## Iteration 12 — Full SLSA v1.0 Provenance, Upstream Base-Image Cosign + SBOM Verification & Signed OCI Helm Charts (`v3.0.0`)
+
+**Goal:** Close the full software supply-chain loop: verify upstream base-image Cosign signatures and scan their signed SPDX SBOMs before building; generate SLSA v1.0 Provenance (`https://slsa.dev/provenance/v1`); keyless-sign the container image, the CycloneDX SBOM blob, and the OCI Helm chart with Cosign; enforce SLSA v1.0 + CycloneDX + Cosign in both `verify:pre-deploy` and Kyverno admission control.
+
+### `guestbook-app/` (`v3.0.0`)
+```text
+guestbook-app/
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── evolution.md                         [M]
+├── pyproject.toml                       [M]
+├── charts/
+│   └── guestbook/
+│       └── Chart.yaml                   [M]
+├── compliance/
+│   └── kyverno-verify-images.yaml       [M]
+├── scripts/
+│   └── generate_slsa_provenance.py      [A]
+└── tests/
+    └── test_slsa_provenance.py          [A]
+```
+
+### Companion `kargo-promotion-config/` (`v3.0.0`)
+```text
+kargo-promotion-config/
+├── CHANGELOG.md                         [M]
+└── README.md                            [M]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -421,4 +453,5 @@ kargo-promotion-config/
 | 8 | `main` (`5659c92`+) | Documentation & History | Consolidated READMEs, `evolution.md`, `CHANGELOG.md` |
 | 9 | `v1.7.0` (`3b790ee`) | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |
 | 10 | `v2.0.0` / `v2.0.1` | Full Hardening & Docs | Digest pinning, Cosign/SBOM/Kyverno, SCA, NetworkPolicy/PDB/spread, CODEOWNERS, CSRF & rate limits |
-| 11 | `v2.1.0` | Dockerfile Digest Enforcement | SHA-256 `Dockerfile` pinning + `lint:dockerfile-digests` CI check (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) |
+| 11 | `v2.1.0` (`e05eb33`) | Dockerfile Digest Enforcement | SHA-256 `Dockerfile` pinning + `lint:dockerfile-digests` CI check (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) |
+| 12 | `v3.0.0` | End-to-End SLSA v1.0 & Cosign | Upstream base-image Cosign+SBOM verification, SLSA v1.0 provenance, signed SBOM & OCI Helm chart, pre-deploy + Kyverno enforcement |

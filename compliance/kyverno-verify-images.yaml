@@ -3,18 +3,18 @@ kind: ClusterPolicy
 metadata:
   name: verify-guestbook-image-signature
   annotations:
-    policies.kyverno.io/title: Verify Guestbook Image Signature & SBOM Attestation
+    policies.kyverno.io/title: Verify Guestbook Image Signature, CycloneDX SBOM & SLSA v1.0 Provenance
     policies.kyverno.io/category: Supply Chain Security
     policies.kyverno.io/description: >-
       Requires guestbook-app container images deployed to guestbook-* namespaces
-      to be signed keyless via Sigstore Cosign (GitLab OIDC) and carry a valid
-      CycloneDX SBOM attestation.
+      to be signed keyless via Sigstore Cosign (GitLab OIDC) and carry both a
+      valid CycloneDX SBOM attestation and a SLSA v1.0 Provenance attestation.
 spec:
   validationFailureAction: Enforce
   background: false
   webhookTimeoutSeconds: 30
   rules:
-    - name: verify-cosign-signature-and-sbom
+    - name: verify-cosign-signature-sbom-and-slsa
       match:
         any:
           - resources:
@@ -40,6 +40,14 @@ spec:
                       url: https://rekor.sigstore.dev
           attestations:
             - predicateType: https://cyclonedx.org/bom
+              attestors:
+                - entries:
+                    - keyless:
+                        issuer: https://gitlab.com
+                        subjectRegExp: "^https://gitlab\\.com/example-group/guestbook-app//\\.gitlab-ci\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$"
+                        rekor:
+                          url: https://rekor.sigstore.dev
+            - predicateType: https://slsa.dev/provenance/v1
               attestors:
                 - entries:
                     - keyless:

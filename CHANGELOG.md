@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-16
+
+### Added
+- **Upstream Artifact Verification (`verify:base-images` + `scan:base-image-sbom`)**: Verifies Cosign keyless signatures and signed SPDX SBOM attestations on all `Dockerfile` base images before building, then scans those authentic base images with Trivy (`HIGH,CRITICAL`) publishing JUnit + SARIF reports.
+- **SLSA v1.0 Provenance (`scripts/generate_slsa_provenance.py` + `tests/test_slsa_provenance.py`)**: Generates `https://slsa.dev/provenance/v1` predicates recording GitLab CI build parameters and resolved digests (`Dockerfile` base images, `requirements.lock`, `Chart.yaml`), plus `RUNNER_GENERATE_ARTIFACTS_METADATA: "true"`.
+- **Signed SBOM & Signed OCI Helm Charts (`release:publish-helm-oci` + `release:sign-and-attest`)**: Packages and pushes `charts/guestbook` as an OCI Helm chart, signs the container image, signs the CycloneDX SBOM blob (`sbom.cdx.json.sigstore.json`), signs the OCI Helm chart, and attaches CycloneDX SBOM + SLSA v1.0 Provenance attestations via GitLab OIDC.
+- **Pre-Deploy Verification (`verify:pre-deploy`)**: Verifies container image and OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before `deploy:helm` deploys the verified OCI chart.
+
+### Changed
+- Updated `compliance/kyverno-verify-images.yaml` to enforce Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance at Kubernetes admission time.
+- Updated `README.md`, `evolution.md`, workspace `README.md`, `pyproject.toml` (`3.0.0`), and `charts/guestbook/Chart.yaml` (`version: 0.4.0`, `appVersion: "3.0.0"`).
+
 ## [2.1.0] - 2026-12-15
 
 ### Added
