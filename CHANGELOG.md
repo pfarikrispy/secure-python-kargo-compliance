@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-16
+
+### Changed
+- Aligned release version with `guestbook-app` `v3.3.0` (`gunicorn 27.0.1` RFC 9110/9112 security upgrade and regenerated lockfiles).
+
 ## [3.2.1] - 2026-12-16
 
 ### Changed
