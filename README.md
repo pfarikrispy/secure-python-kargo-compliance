@@ -129,3 +129,75 @@ All CI checks publish results as GitLab CI artifacts (`when: always`) in **both 
 | **Trusted-Registry Compliance** | `dhi.io`/`cgr.dev` registry policy + fallback tracking | Yes | Yes | JUnit + SARIF |
 | **Upstream Base-Image Verification** | Cosign signature + SPDX SBOM attestation + Trivy CVE scan on base images | Yes | — | JUnit + SARIF + SPDX |
 | **Cosign + SLSA v1.0 + Kyverno** | Keyless OIDC signing (image, SBOM blob, OCI Helm chart), SLSA v1.0 & CycloneDX attestations, pre-deploy + Kyverno admission enforcement | Yes | — | Sigstore / Rekor / SLSA |
+
+## Tools, Utilities & Applications Inventory
+
+Organized by functional group and sorted alphabetically within each group:
+
+### Application & Runtime
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Flask** | Lightweight Python web framework powering the Guestbook UI, JSON API (`/api/entries`), `/healthz`, `/version`, security headers, CSRF protection, and rate limiting. |
+| **Gunicorn** | Production WSGI HTTP server running `app.main:create_app()` inside the hardened container (and via `systemd` in the legacy VM setup). |
+| **Pytest** | Python test runner executing unit tests for app endpoints, security headers, CSRF, rate limiting, Dockerfile digest checks, and SLSA provenance generation (outputs JUnit XML + SARIF). |
+| **Python 3.13** (`pip` / `pip lock`) | Core application runtime and package manager used to generate PEP 751 lockfiles (`pylock*.toml`) and enforce `--no-deps --require-hashes` installs. |
+| **PyYAML** | Parses folder-based environment configuration and release files (`envs/<env>/*.yaml`). |
+| **SQLite** | Embedded database storing Guestbook entries (backed by `emptyDir` in `dev` and PVC in `staging`/`prod`). |
+
+### Container Build, Hardening & Registry
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Chainguard Images** (`cgr.dev`) | Public, hardened, zero-CVE, non-root (`UID 65532`) base and CI tooling images (`python`, `helm`, `kubectl`, `crane`, `cosign`), signed keyless via Sigstore. |
+| **Crane** | OCI registry utility used to resolve immutable `@sha256:` image digests and promote verified candidate SHA images to SemVer release tags (`release:publish-semver-tag`). |
+| **Docker / BuildKit** | Local container build and runtime engine for building and testing the multi-stage `Dockerfile`. |
+| **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (non-root, SLSA L3 provenance, SBOM, VEX) prioritized alongside `cgr.dev` in our trusted-registry policy. |
+| **GitLab Container Registry** | Hosts candidate SHA images, promoted SemVer container images, OCI Helm charts, and Cosign signatures/attestations. |
+| **Kaniko** | Daemonless, rootless container image builder used inside GitLab CI (`build:distroless-image`) without privileged Docker-in-Docker. |
+
+### CI/CD, Source Control & Automation
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Git** | Version control for both repositories (including `git subtree` and SHA-1/SHA-256 `fast-export`/`fast-import` for mirroring). |
+| **GitHub** | Secondary mirror remote (`pfarikrispy/secure-python-kargo-compliance`, SHA-256 object format) preserving full commit and tag history. |
+| **GitLab & GitLab CI/CD** | Primary Git host, Merge Request governance platform, OIDC identity provider (`id_tokens`), and CI/CD runner executing lint, security, test, build, signing, and deploy stages. |
+| **GitLab CODEOWNERS** | Pre-configured (commented-out) ownership rules in `.gitlab/CODEOWNERS` for enforcing Security/SRE/Platform approvals on protected paths. |
+| **GitLab Pipeline Trigger API** | Webhook endpoint called by Akuity Kargo's `http` step to launch `verify:pre-deploy` and `deploy:helm` after Git updates/MR merges. |
+| **Renovate** | Automated dependency update bot (`renovate.json`) configured with `pinDigests: true` to keep `@sha256:` image pins current. |
+
+### Kubernetes, Helm & GitOps Promotion
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Akuity Kargo** | Controls the multi-stage promotion lifecycle (`Warehouse` → `Freight` → `dev` → `staging` → `prod`) using folder-based environments on `main`, `PromotionTask`s, GitLab MRs, and CI-status gates. |
+| **Argo Rollouts** (`AnalysisTemplate`) | Executes post-promotion HTTP verification checks (`vm-health-check`, `vm-smoke-test`, `vm-prod-verification`) against `/healthz` and `/api/entries` to certify Freight. |
+| **Helm** | Packages, lints, renders, pushes (as signed OCI artifacts), and deploys `charts/guestbook/` with `helm upgrade --install --atomic` using `envs/<env>/values.yaml`. |
+| **Ingress Controller** (`ingress-nginx`) | Routes external HTTPS traffic to the Guestbook `Service` and serves as the sole allowed ingress source in the `NetworkPolicy`. |
+| **kubectl** | Kubernetes CLI used for cluster management and validating Kargo manifests (`kubectl kustomize` / `kubectl apply -k`). |
+| **Kubernetes** | Target container orchestration platform running hardened single-replica Guestbook workloads (`NetworkPolicy`, `PodDisruptionBudget`, `topologySpreadConstraints`, create-before-destroy rollouts). |
+| **Kustomize** | Bundles and validates all Akuity Kargo manifests (`Project`, `ProjectConfig`, `Warehouse`, `PromotionTask`, `Stage`, `AnalysisTemplate`) in `kargo-promotion-config/`. |
+
+### Linting, Security Scanning & Compliance
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Checkov** | IaC security and compliance scanner covering `Dockerfile`, Helm charts, Ansible, Kubernetes/Kargo manifests, and `.gitlab-ci.yml` (0 skips; outputs JUnit + SARIF). |
+| **`gitlab-compliance`** | BDD/Gherkin policy checker (`compliance/gitlab-ci.feature`) validating `.gitlab-ci.yml` governance rules alongside `scripts/check_trusted_registries.py` and `scripts/check_dockerfile_digests.py`. |
+| **Gitleaks** | Secret scanner inspecting full Git commit history (`GIT_DEPTH: 0`) for leaked tokens or credentials (outputs JUnit + SARIF). |
+| **`glsec`** | Static security linter tailored specifically to `.gitlab-ci.yml` supply-chain and script-injection risks (outputs JUnit + SARIF). |
+| **Hadolint** | Dockerfile linter enforcing best practices and `trustedRegistries` (`.hadolint.yaml`) across all `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile` files (outputs SARIF + JUnit). |
+| **OpenGrep** | Open-source SAST engine scanning Python application code, YAML manifests, and CI definitions for security flaws (outputs JUnit + SARIF). |
+| **Trivy** | Multi-purpose scanner used for lockfile SCA + OSS license checks (`trivy fs`), upstream base-image vulnerability checks (`scan:base-image-sbom`), built image CVE gating (`HIGH,CRITICAL`), and CycloneDX SBOM generation (outputs JUnit + SARIF + CycloneDX). |
+
+### Supply-Chain Integrity, Signing & Admission Control
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Cosign** (Sigstore) | Verifies upstream Chainguard base-image signatures/SBOMs, keyless-signs our container image, SBOM blob, and OCI Helm chart, attaches SBOM/SLSA attestations, and runs `verify:pre-deploy` checks. |
+| **CycloneDX** | Standard SBOM format (`sbom.cdx.json`) generated for our built container image, signed as a Sigstore bundle, and attested onto the OCI image. |
+| **Fulcio & Rekor** (Sigstore) | Short-lived OIDC certificate authority (Fulcio) and immutable transparency log (Rekor) enabling keyless Cosign signing and verification without long-lived private keys. |
+| **Kyverno** | Kubernetes admission controller (`compliance/kyverno-verify-images.yaml`) enforcing Cosign signatures, CycloneDX SBOMs, and SLSA v1.0 Provenance before admitting `guestbook` pods. |
+| **SLSA v1.0 Provenance** | Tamper-evident build provenance format (`https://slsa.dev/provenance/v1`) generated by `scripts/generate_slsa_provenance.py` + `RUNNER_GENERATE_ARTIFACTS_METADATA`, attested onto both container images and OCI Helm charts. |
+| **SPDX** | Upstream SBOM format (`https://spdx.dev/Document`) signed by Chainguard and verified/extracted in `verify:base-images` before building. |
+
+### Legacy Cloud VM Deployment (`v1.0.0` Reference)
+| Tool / Application | Purpose |
+| :--- | :--- |
+| **Ansible** | Configuration management playbook (`deploy/ansible/deploy.yml`) and host inventories (`envs/*/inventory.ini`) from the initial cloud-VM milestone. |
+| **systemd** | Linux service manager unit (`deploy/systemd/guestbook.service`) running Gunicorn on cloud compute instances in the `v1.0.0` architecture. |
