@@ -28,9 +28,9 @@ All CI job images are pinned to verified `@sha256:...` digests (kept updated via
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
 | `lint` | `lint:kustomize` | `cgr.dev/chainguard/kubectl:latest-dev@sha256:...` | Validates `kubectl kustomize .` across all Kargo resources |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:latest@sha256:...` *(fallback)* | Scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | Scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan on YAML & CI → `opengrep.{sarif,-junit.xml}` |
-| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.24.2@sha256:...` *(fallback)* | Scans Git history for leaked tokens/secrets → `gitleaks.{sarif,-junit.xml}` |
+| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | Scans Git history for leaked tokens/secrets → `gitleaks.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` (+ `gitlab-compliance` if present; zero unpinned runtime `pip install`) → `trusted-registries.{sarif,-junit.xml}` |
 

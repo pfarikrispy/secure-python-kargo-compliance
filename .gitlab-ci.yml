@@ -26,7 +26,7 @@ lint:kustomize:
 iac:checkov:
   stage: security
   image:
-    name: docker.io/bridgecrew/checkov:latest@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+    name: docker.io/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
     entrypoint: [""]
   <<: *default_rules
   before_script:
@@ -76,7 +76,7 @@ sast:opengrep:
 secrets:gitleaks:
   stage: security
   image:
-    name: docker.io/zricethezav/gitleaks:v8.24.2@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
+    name: docker.io/zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     entrypoint: [""]
   variables:
     GIT_DEPTH: 0
