@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-16
+
+### Added
+- Categorized, alphabetically sorted Tools, Utilities & Applications inventory in workspace `README.md`.
+
 ## [3.1.0] - 2026-12-16
 
 ### Added
