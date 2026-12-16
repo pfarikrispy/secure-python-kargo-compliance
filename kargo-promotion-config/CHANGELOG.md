@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-16
+
+### Changed
+- Updated digest-pinned CI tooling images in `.gitlab-ci.yml` and `README.md`: Checkov (`3.4.15`) and Gitleaks (`v8.30.1`).
+
 ## [3.2.0] - 2026-12-16
 
 ### Added
