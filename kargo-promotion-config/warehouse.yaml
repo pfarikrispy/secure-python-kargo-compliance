@@ -1,0 +1,22 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: guestbook-app-warehouse
+  namespace: guestbook-vm
+spec:
+  interval: 5m0s
+  freightCreationPolicy: Automatic
+  subscriptions:
+    # 1. Subscribe to SemVer release tags in the GitLab app repo
+    - git:
+        repoURL: https://gitlab.com/example-group/guestbook-app.git
+        commitSelectionStrategy: SemVer
+        strictSemvers: true
+        semverConstraint: ">=1.0.0"
+
+    # 2. Subscribe to the distroless container image published to GitLab Container Registry
+    - image:
+        repoURL: registry.gitlab.com/example-group/guestbook-app
+        imageSelectionStrategy: SemVer
+        strictSemvers: true
+        semverConstraint: ">=1.0.0"

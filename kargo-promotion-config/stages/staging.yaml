@@ -1,0 +1,52 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: staging
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Only Freight verified in dev is eligible for staging
+        stages:
+          - dev
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
+        - name: appURL
+          value: https://guestbook-staging.example.com
+      steps:
+        # Opens a GitLab MR updating envs/staging/values.yaml, waits for merge,
+        # triggers GitLab CI Helm upgrade, and waits for /version convergence.
+        - task:
+            kind: PromotionTask
+            name: promote-helm-via-mr
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
+            - name: env
+              value: staging
+            - name: appURL
+              value: ${{ vars.appURL }}
+            - name: mrLabel
+              value: kargo-staging-promotion
+
+  verification:
+    analysisTemplates:
+      - name: vm-smoke-test
+    args:
+      - name: target-url
+        value: https://guestbook-staging.example.com

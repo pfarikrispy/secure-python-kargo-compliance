@@ -1,0 +1,105 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote-helm-direct
+  namespace: guestbook-vm
+spec:
+  vars:
+    - name: appRepoURL
+      value: https://gitlab.com/example-group/guestbook-app.git
+    - name: imageRepo
+      value: registry.gitlab.com/example-group/guestbook-app
+    - name: targetBranch
+      value: main
+    - name: gitlabProjectID
+      value: "12345678"
+    - name: env
+    - name: appURL
+
+  steps:
+    # 0. Gate promotion on a passing GitLab CI pipeline for this Freight commit
+    - uses: http
+      as: verify-ci-passed
+      config:
+        method: GET
+        url: https://gitlab.com/api/v4/projects/${{ vars.gitlabProjectID }}/pipelines
+        queryParams:
+          - name: sha
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+          - name: ref
+            value: ${{ commitFrom(vars.appRepoURL).Tag }}
+          - name: status
+            value: success
+        headers:
+          - name: PRIVATE-TOKEN
+            value: ${{ secret('guestbook-app-gitlab-creds').password }}
+        successExpression: response.status == 200 && size(response.body) > 0
+
+    # 1. Clone the GitLab guestbook-app repository on main (folder-based envs)
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.appRepoURL }}
+        checkout:
+          - branch: ${{ vars.targetBranch }}
+            path: ./repo
+
+    # 2. Update the environment folder's Helm values.yaml with the promoted distroless image tag
+    - uses: yaml-update
+      as: update-values
+      config:
+        path: ./repo/envs/${{ vars.env }}/values.yaml
+        updates:
+          - key: image.tag
+            value: ${{ imageFrom(vars.imageRepo).Tag }}
+          - key: image.digest
+            value: ${{ imageFrom(vars.imageRepo).Digest }}
+          - key: env.GUESTBOOK_VERSION
+            value: ${{ imageFrom(vars.imageRepo).Tag }}
+          - key: env.GUESTBOOK_COMMIT
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+
+    # 3. Commit the updated environment values folder
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./repo
+        message: "chore(${{ vars.env }}): promote guestbook distroless image to ${{ imageFrom(vars.imageRepo).Tag }}"
+
+    # 4. Push directly to main on GitLab (no MR gate for dev)
+    - uses: git-push
+      config:
+        path: ./repo
+        targetBranch: ${{ vars.targetBranch }}
+
+    # 5. Trigger GitLab CI pipeline (deploy:helm job) via GitLab Pipeline Trigger API
+    - uses: http
+      as: trigger-gitlab-deploy
+      config:
+        method: POST
+        url: https://gitlab.com/api/v4/projects/${{ vars.gitlabProjectID }}/trigger/pipeline
+        headers:
+          - name: Content-Type
+            value: application/json
+        body: |
+          {
+            "token": "${{ secret('gitlab-pipeline-trigger').token }}",
+            "ref": "${{ vars.targetBranch }}",
+            "variables": {
+              "TARGET_ENV": "${{ vars.env }}",
+              "IMAGE_TAG": "${{ imageFrom(vars.imageRepo).Tag }}"
+            }
+          }
+        successExpression: response.status >= 200 && response.status < 300
+
+    # 6. Poll the deployed /version endpoint until the new distroless image is serving traffic
+    - uses: http
+      as: wait-for-app-version
+      retry:
+        timeout: 10m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/version
+        pollInterval: 15s
+        successExpression: >-
+          response.status == 200 &&
+          response.body.version == imageFrom(vars.imageRepo).Tag

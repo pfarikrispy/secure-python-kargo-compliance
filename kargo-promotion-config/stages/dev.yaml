@@ -1,0 +1,49 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Entry stage: receives new SemVer Freight (Git tag + distroless image)
+        # directly from the Warehouse (auto-promoted via ProjectConfig).
+        direct: true
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
+        - name: appURL
+          value: https://guestbook-dev.example.com
+      steps:
+        # Fast direct commit to envs/dev/values.yaml -> GitLab CI Helm upgrade -> /version poll
+        - task:
+            kind: PromotionTask
+            name: promote-helm-direct
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
+            - name: env
+              value: dev
+            - name: appURL
+              value: ${{ vars.appURL }}
+
+  verification:
+    analysisTemplates:
+      - name: vm-health-check
+    args:
+      - name: target-url
+        value: https://guestbook-dev.example.com

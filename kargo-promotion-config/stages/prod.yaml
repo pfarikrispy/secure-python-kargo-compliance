@@ -1,0 +1,67 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: guestbook-vm
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: guestbook-app-warehouse
+      sources:
+        # Only Freight verified in staging is eligible for production
+        stages:
+          - staging
+
+  promotionTemplate:
+    spec:
+      vars:
+        - name: appRepoURL
+          value: https://gitlab.com/example-group/guestbook-app.git
+        - name: imageRepo
+          value: registry.gitlab.com/example-group/guestbook-app
+        - name: gitlabProjectID
+          value: "12345678"
+        - name: appURL
+          value: https://guestbook.example.com
+      steps:
+        # Opens an approval-gated GitLab MR updating envs/prod/values.yaml,
+        # waits for merge, triggers GitLab CI Helm upgrade, and verifies /version.
+        - task:
+            kind: PromotionTask
+            name: promote-helm-via-mr
+          vars:
+            - name: appRepoURL
+              value: ${{ vars.appRepoURL }}
+            - name: imageRepo
+              value: ${{ vars.imageRepo }}
+            - name: gitlabProjectID
+              value: ${{ vars.gitlabProjectID }}
+            - name: env
+              value: prod
+            - name: appURL
+              value: ${{ vars.appURL }}
+            - name: mrLabel
+              value: change-approval-required
+
+        # Post a production release notification after rollout completes
+        - uses: http
+          as: notify-release
+          config:
+            method: POST
+            url: ${{ secret('release-notifications').webhookURL }}
+            headers:
+              - name: Content-Type
+                value: application/json
+            body: |
+              {
+                "text": "Guestbook distroless image ${{ imageFrom(vars.imageRepo).Tag }} promoted to prod via Helm (${{ vars.appURL }})"
+              }
+            successExpression: response.status >= 200 && response.status < 300
+
+  verification:
+    analysisTemplates:
+      - name: vm-prod-verification
+    args:
+      - name: target-url
+        value: https://guestbook.example.com

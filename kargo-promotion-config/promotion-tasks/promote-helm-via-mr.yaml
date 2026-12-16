@@ -1,0 +1,138 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote-helm-via-mr
+  namespace: guestbook-vm
+spec:
+  vars:
+    - name: appRepoURL
+      value: https://gitlab.com/example-group/guestbook-app.git
+    - name: imageRepo
+      value: registry.gitlab.com/example-group/guestbook-app
+    - name: targetBranch
+      value: main
+    - name: gitlabProjectID
+      value: "12345678"
+    - name: env
+    - name: appURL
+    - name: mrLabel
+      value: kargo-promotion
+
+  steps:
+    # 0. Gate promotion on a passing GitLab CI pipeline for this Freight commit
+    - uses: http
+      as: verify-ci-passed
+      config:
+        method: GET
+        url: https://gitlab.com/api/v4/projects/${{ vars.gitlabProjectID }}/pipelines
+        queryParams:
+          - name: sha
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+          - name: ref
+            value: ${{ commitFrom(vars.appRepoURL).Tag }}
+          - name: status
+            value: success
+        headers:
+          - name: PRIVATE-TOKEN
+            value: ${{ secret('guestbook-app-gitlab-creds').password }}
+        successExpression: response.status == 200 && size(response.body) > 0
+
+    # 1. Clone guestbook-app from GitLab on main
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.appRepoURL }}
+        checkout:
+          - branch: ${{ vars.targetBranch }}
+            path: ./repo
+
+    # 2. Update only the target environment folder's Helm values (envs/<env>/values.yaml)
+    - uses: yaml-update
+      as: update-values
+      config:
+        path: ./repo/envs/${{ vars.env }}/values.yaml
+        updates:
+          - key: image.tag
+            value: ${{ imageFrom(vars.imageRepo).Tag }}
+          - key: image.digest
+            value: ${{ imageFrom(vars.imageRepo).Digest }}
+          - key: env.GUESTBOOK_VERSION
+            value: ${{ imageFrom(vars.imageRepo).Tag }}
+          - key: env.GUESTBOOK_COMMIT
+            value: ${{ commitFrom(vars.appRepoURL).ID }}
+
+    # 3. Commit the environment folder change
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./repo
+        message: "chore(${{ vars.env }}): promote guestbook distroless image to ${{ imageFrom(vars.imageRepo).Tag }}"
+
+    # 4. Push to a Kargo-generated branch on GitLab
+    - uses: git-push
+      as: push
+      config:
+        path: ./repo
+        generateTargetBranch: true
+
+    # 5. Open a GitLab Merge Request targeting main for review / approval
+    - uses: git-open-pr
+      as: open-mr
+      config:
+        provider: gitlab
+        repoURL: ${{ vars.appRepoURL }}
+        sourceBranch: ${{ task.outputs['push'].branch }}
+        targetBranch: ${{ vars.targetBranch }}
+        title: "Promote guestbook ${{ imageFrom(vars.imageRepo).Tag }} to ${{ vars.env }} (Helm)"
+        description: |
+          Automated Kargo promotion updating `envs/${{ vars.env }}/values.yaml`.
+
+          - **Environment:** `${{ vars.env }}`
+          - **Distroless Image:** `${{ vars.imageRepo }}:${{ imageFrom(vars.imageRepo).Tag }}`
+          - **Git Commit:** `${{ commitFrom(vars.appRepoURL).ID }}`
+
+          Merging this GitLab Merge Request triggers the Helm rollout and Kargo verification checks.
+        labels:
+          - ${{ vars.mrLabel }}
+          - env:${{ vars.env }}
+
+    # 6. Wait for the GitLab Merge Request to be approved and merged into main
+    - uses: git-wait-for-pr
+      as: wait-mr
+      config:
+        provider: gitlab
+        repoURL: ${{ vars.appRepoURL }}
+        prNumber: ${{ task.outputs['open-mr'].pr.id }}
+        pollInterval: 30s
+
+    # 7. Trigger GitLab CI Helm deployment pipeline after MR merge
+    - uses: http
+      as: trigger-gitlab-deploy
+      config:
+        method: POST
+        url: https://gitlab.com/api/v4/projects/${{ vars.gitlabProjectID }}/trigger/pipeline
+        headers:
+          - name: Content-Type
+            value: application/json
+        body: |
+          {
+            "token": "${{ secret('gitlab-pipeline-trigger').token }}",
+            "ref": "${{ vars.targetBranch }}",
+            "variables": {
+              "TARGET_ENV": "${{ vars.env }}",
+              "IMAGE_TAG": "${{ imageFrom(vars.imageRepo).Tag }}"
+            }
+          }
+        successExpression: response.status >= 200 && response.status < 300
+
+    # 8. Poll the /version endpoint until the new distroless image is serving traffic
+    - uses: http
+      as: wait-for-app-version
+      retry:
+        timeout: 15m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/version
+        pollInterval: 20s
+        successExpression: >-
+          response.status == 200 &&
+          response.body.version == imageFrom(vars.imageRepo).Tag

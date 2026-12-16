@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests"
+  ],
+  "gitlabci": {
+    "pinDigests": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["gitlabci"],
+      "automerge": false,
+      "labels": ["dependencies", "supply-chain"]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: guestbook-vm
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: guestbook-vm
+  namespace: guestbook-vm
+spec:
+  # Automatically promote new SemVer Freight into dev.
+  # staging and prod require explicit promotion (and PR approval).
+  autoPromotionPolicies:
+    - stage: dev
+      autoPromotionEnabled: true
