@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+### Added
+- Comprehensive end-to-end SDLC Mermaid flowchart in workspace `README.md` mapping Git commit, lint/security/upstream verification, SLSA v1.0 provenance, Cosign signing & attestation, Kargo promotion, pre-deploy verification, and Kyverno runtime admission.
+
+### Changed
+- Updated `evolution.md`, `pyproject.toml` (`3.1.0`), and `charts/guestbook/Chart.yaml` (`version: 0.4.1`, `appVersion: "3.1.0"`).
+
 ## [3.0.0] - 2026-12-16
 
 ### Added

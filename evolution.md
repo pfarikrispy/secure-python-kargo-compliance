@@ -454,4 +454,5 @@ kargo-promotion-config/
 | 9 | `v1.7.0` (`3b790ee`) | CI-Gated Promotion | `release:publish-semver-tag` (`crane`) + Kargo `verify-ci-passed` GitLab API gate |
 | 10 | `v2.0.0` / `v2.0.1` | Full Hardening & Docs | Digest pinning, Cosign/SBOM/Kyverno, SCA, NetworkPolicy/PDB/spread, CODEOWNERS, CSRF & rate limits |
 | 11 | `v2.1.0` (`e05eb33`) | Dockerfile Digest Enforcement | SHA-256 `Dockerfile` pinning + `lint:dockerfile-digests` CI check (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`) |
-| 12 | `v3.0.0` | End-to-End SLSA v1.0 & Cosign | Upstream base-image Cosign+SBOM verification, SLSA v1.0 provenance, signed SBOM & OCI Helm chart, pre-deploy + Kyverno enforcement |
+| 12 | `v3.0.0` (`ea3125c`) | End-to-End SLSA v1.0 & Cosign | Upstream base-image Cosign+SBOM verification, SLSA v1.0 provenance, signed SBOM & OCI Helm chart, pre-deploy + Kyverno enforcement |
+| 13 | `v3.1.0` | SDLC Architecture Diagram | Comprehensive end-to-end Mermaid SDLC flowchart in workspace `README.md` + updated changelogs |
