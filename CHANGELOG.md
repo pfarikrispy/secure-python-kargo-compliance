@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [3.3.0] - 2026-12-21
+## [3.4.0] - 2026-12-21
 
 ### Added
 - **PQC Readiness & Encryption Policy**: Added `compliance/pqc-policy.md` and reference `compliance/ingress-nginx-pqc-configmap.yaml` (TLS 1.3, hybrid `X25519MLKEM768` key exchange, 256-bit ciphers, `$ssl_curve` logging).
@@ -13,12 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Unit test verifying `Secure; HttpOnly; SameSite=Lax` CSRF cookies behind TLS-terminating Ingress (`test_secure_csrf_cookie_behind_tls_proxy`).
 
 ### Security
-- Upgraded and pinned `gunicorn` from `23.0.0` to `27.0.1`, gaining RFC 9110 / RFC 9112 HTTP request smuggling & DoS protections (`CVE-2026-134821` / `CVE-2026-134822`) and graceful `SIGTERM` keep-alive draining (`Connection: close`).
 - Added Werkzeug `ProxyFix` in `app/main.py` so `request.is_secure` enforces `Secure` CSRF cookies behind TLS Ingress, and upgraded HSTS to include `preload`.
 
 ### Changed
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.4.0`), and `charts/guestbook/Chart.yaml` (`version: 0.6.0`, `appVersion: "3.4.0"`).
+
+## [3.3.0] - 2026-12-16
+
+### Security
+- Upgraded and pinned `gunicorn` from `23.0.0` to `27.0.1`, gaining RFC 9110 / RFC 9112 HTTP request smuggling & DoS protections (`CVE-2026-134821` / `CVE-2026-134822`) and graceful `SIGTERM` keep-alive draining (`Connection: close`).
+
+### Changed
 - Regenerated `pylock.toml`, `pylock.dev.toml`, `requirements.lock` (reduced from 10 to 9 runtime packages as Gunicorn 26+ dropped `packaging`), and `requirements-dev.lock` with multi-platform SHA-256 hashes.
-- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.3.0`), and `charts/guestbook/Chart.yaml` (`version: 0.5.0`, `appVersion: "3.3.0"`).
+- Updated `evolution.md`, `pyproject.toml` (`3.3.0`), and `charts/guestbook/Chart.yaml` (`version: 0.5.0`, `appVersion: "3.3.0"`).
 
 ## [3.2.1] - 2026-12-16
 
