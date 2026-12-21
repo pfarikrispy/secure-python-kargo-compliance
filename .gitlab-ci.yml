@@ -5,8 +5,21 @@ stages:
 
 variables:
   REPORTS_DIR: "reports"
+  RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
 
 .default_rules: &default_rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# Static read-only lint/security/compliance jobs opt out of global pipeline variable
+# inheritance so third-party scanner containers only receive minimal non-secret variables.
+.isolated_default_job: &isolated_default_job
+  inherit:
+    variables: false
+  variables:
+    REPORTS_DIR: "reports"
+    RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -17,18 +30,20 @@ lint:kustomize:
   image:
     name: cgr.dev/chainguard/kubectl:latest-dev@sha256:b0abef5456603a63d7270d189ed0bf8cbc718ed003c6df380d3d8e6190bcf5b9
     entrypoint: [""]
+  inherit:
+    variables: false
   <<: *default_rules
   script:
     - kubectl kustomize . >/dev/null
 
-# 2. IaC security & compliance scan with Checkov (Kubernetes/Kargo, Kustomize, GitLab CI)
-#    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
+# 2a. IaC security & compliance scan Opinion #1: Checkov (Kubernetes/Kargo, Kustomize, GitLab CI)
+#     Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 iac:checkov:
   stage: security
   image:
     name: docker.io/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
     entrypoint: [""]
-  <<: *default_rules
+  <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
@@ -45,6 +60,49 @@ iac:checkov:
     reports:
       junit: "${REPORTS_DIR}/checkov-junit.xml"
 
+# 2b. Multi-scanner Trivy filesystem check: IaC misconfig Opinion #2 + Secrets Opinion #2
+#     Fallback to docker.io (digest-pinned): cgr.dev/chainguard/trivy requires paid tier
+security:trivy-fs:
+  stage: security
+  image:
+    name: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    entrypoint: [""]
+  <<: *isolated_default_job
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      trivy fs \
+        --scanners misconfig,secret \
+        --severity HIGH,CRITICAL \
+        --skip-dirs "${REPORTS_DIR}" \
+        --skip-files credentials/secrets.example.yaml \
+        --format sarif \
+        --output "${REPORTS_DIR}/trivy-fs.sarif" \
+        .
+      trivy fs \
+        --scanners misconfig,secret \
+        --severity HIGH,CRITICAL \
+        --skip-dirs "${REPORTS_DIR}" \
+        --skip-files credentials/secrets.example.yaml \
+        --exit-code 1 \
+        --format template \
+        --template "@scripts/trivy-junit.tpl" \
+        --output "${REPORTS_DIR}/trivy-fs-junit.xml" \
+        .
+      TRIVY_FS_EXIT=$?
+      set -e
+      exit "${TRIVY_FS_EXIT}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/trivy-fs.sarif"
+      - "${REPORTS_DIR}/trivy-fs-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/trivy-fs-junit.xml"
+
 # 3. SAST scan with OpenGrep (Kargo YAML, promotion templates, CI)
 #    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 sast:opengrep:
@@ -52,7 +110,7 @@ sast:opengrep:
   image:
     name: docker.io/wollomatic/opengrep:latest@sha256:88d4c0ab4128dc8feb65a3a9331851473002e46a4460d504837b11fe6c1642e2
     entrypoint: [""]
-  <<: *default_rules
+  <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
@@ -71,15 +129,19 @@ sast:opengrep:
     reports:
       junit: "${REPORTS_DIR}/opengrep-junit.xml"
 
-# 4. Secret detection with Gitleaks
+# 4. Full-git-history secret detection Opinion #1: Gitleaks
 #    Fallback to docker.io (digest-pinned): cgr.dev/chainguard/gitleaks requires paid tier
 secrets:gitleaks:
   stage: security
   image:
     name: docker.io/zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
     entrypoint: [""]
+  inherit:
+    variables: false
   variables:
-    GIT_DEPTH: 0
+    GIT_DEPTH: "0"
+    REPORTS_DIR: "reports"
+    RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
   <<: *default_rules
   before_script:
     - mkdir -p "${REPORTS_DIR}"
@@ -110,7 +172,7 @@ security:crypto-cbom:
     name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   allow_failure: true
-  <<: *default_rules
+  <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
@@ -135,7 +197,7 @@ ci:glsec:
   image:
     name: ghcr.io/glsec/glsec:latest@sha256:e7883359cc681af4cd7b80aacff1fd436c878d31258415402ab5963a0b0fde30
     entrypoint: [""]
-  <<: *default_rules
+  <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
@@ -164,7 +226,7 @@ ci:gitlab-compliance:
   image:
     name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
-  <<: *default_rules
+  <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
