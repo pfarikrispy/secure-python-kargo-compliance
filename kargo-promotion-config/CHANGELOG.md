@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-21
+
+### Changed
+- Aligned release version with `guestbook-app` `v3.4.0` (PQC TLS 1.3 `X25519MLKEM768` + ECDSA P-384 `cert-manager` hardening, `compliance/pqc-policy.md`, and Werkzeug `ProxyFix` Secure cookies).
+
 ## [3.3.0] - 2026-12-16
 
 ### Changed
