@@ -1,0 +1,24 @@
+{{- if .Values.tls.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "guestbook.fullname" . }}-tls
+  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "guestbook.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.tls.certManager.secretName | default (printf "%s-tls" (include "guestbook.fullname" .)) }}
+  issuerRef:
+    name: {{ .Values.tls.certManager.issuerName }}
+    kind: {{ .Values.tls.certManager.issuerKind | default "ClusterIssuer" }}
+  dnsNames:
+    {{- range .Values.ingress.hosts }}
+    - {{ .host | quote }}
+    {{- end }}
+  # Crypto-agile key configuration: ECDSA P-384 baseline with Always rotation.
+  # Ready to transition to MLDSA once public ACME CAs and cert-manager graduate ML-DSA.
+  privateKey:
+    algorithm: {{ .Values.tls.certManager.privateKey.algorithm | default "ECDSA" }}
+    size: {{ .Values.tls.certManager.privateKey.size | default 384 }}
+    rotationPolicy: {{ .Values.tls.certManager.privateKey.rotationPolicy | default "Always" }}
+{{- end }}

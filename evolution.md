@@ -458,4 +458,4 @@ kargo-promotion-config/
 | 13 | `v3.1.0` (`f9c580f`) | SDLC Architecture Diagram | Comprehensive end-to-end Mermaid SDLC flowchart in workspace `README.md` + updated changelogs |
 | 14 | `v3.2.0` (`fdee9dd`) | Tools & Applications Inventory | Categorized, alphabetized Tools, Utilities & Applications inventory in workspace `README.md` |
 | 15 | `v3.2.1` (`bd9c771`) | Security Patch & CI Tooling Update | `pytest==9.0.3` (fixes `<9.0.2` vuln), regenerated lockfiles, digest-pinned Hadolint `v2.16.1`, Trivy `0.77.0`, Gitleaks `v8.30.1`, Checkov `3.4.15` |
-| 16 | `v3.3.0` | Gunicorn 27.0.1 Major Security Upgrade | `gunicorn==27.0.1` (RFC 9110/9112 smuggling/DoS fixes + graceful SIGTERM), regenerated lockfiles (9 runtime packages) |
+| 16 | `v3.3.0` | Gunicorn 27.0.1 + PQC & P-384 Hardening | `gunicorn==27.0.1`, `ProxyFix` Secure CSRF cookies + HSTS preload, `cert-manager` ECDSA P-384 `Certificate`, PQC TLS 1.3 `X25519MLKEM768` ConfigMap & `compliance/pqc-policy.md` |

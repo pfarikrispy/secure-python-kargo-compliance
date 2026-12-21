@@ -21,6 +21,11 @@ ingress:
   className: nginx
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+    cert-manager.io/private-key-rotation-policy: Always
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
   hosts:
     - host: guestbook.example.com
       paths:
@@ -30,6 +35,17 @@ ingress:
     - secretName: guestbook-prod-tls
       hosts:
         - guestbook.example.com
+
+tls:
+  certManager:
+    enabled: true
+    issuerName: letsencrypt-prod
+    issuerKind: ClusterIssuer
+    secretName: guestbook-prod-tls
+    privateKey:
+      algorithm: ECDSA
+      size: 384
+      rotationPolicy: Always
 
 resources:
   requests:
