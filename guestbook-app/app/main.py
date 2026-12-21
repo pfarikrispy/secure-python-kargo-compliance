@@ -15,6 +15,7 @@ from typing import Any
 
 import yaml
 from flask import Flask, jsonify, make_response, render_template_string, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 HTML_TEMPLATE = """<!doctype html>
 <html lang="en">
@@ -92,6 +93,9 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 
 def create_app(env_dir: str | Path | None = None) -> Flask:
     app = Flask(__name__)
+    # Trust X-Forwarded-Proto/For/Host from TLS-terminating Ingress so request.is_secure
+    # accurately enforces Secure cookies in HTTPS environments.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     base_dir = Path(__file__).resolve().parent.parent
     env_name = os.getenv("GUESTBOOK_ENV", "dev")
@@ -156,7 +160,7 @@ def create_app(env_dir: str | Path | None = None) -> Flask:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
-        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
         response.headers.setdefault("X-RateLimit-Limit", str(limiter.limit))
         return response
 

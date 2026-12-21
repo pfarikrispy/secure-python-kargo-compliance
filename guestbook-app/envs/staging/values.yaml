@@ -19,11 +19,33 @@ env:
 ingress:
   enabled: true
   className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+    cert-manager.io/private-key-rotation-policy: Always
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
   hosts:
     - host: guestbook-staging.example.com
       paths:
         - path: /
           pathType: Prefix
+  tls:
+    - secretName: guestbook-staging-tls
+      hosts:
+        - guestbook-staging.example.com
+
+tls:
+  certManager:
+    enabled: true
+    issuerName: letsencrypt-staging
+    issuerKind: ClusterIssuer
+    secretName: guestbook-staging-tls
+    privateKey:
+      algorithm: ECDSA
+      size: 384
+      rotationPolicy: Always
 
 resources:
   requests:

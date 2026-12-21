@@ -65,6 +65,21 @@ def test_form_csrf_protection(tmp_path: Path, monkeypatch):
     assert "Valid CSRF" in accepted.get_data(as_text=True)
 
 
+def test_secure_csrf_cookie_behind_tls_proxy(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("GUESTBOOK_DB_PATH", str(tmp_path / "test.db"))
+    app = create_app(env_dir=Path(__file__).resolve().parent.parent / "envs" / "dev")
+    client = app.test_client()
+
+    page = client.get("/", headers={"X-Forwarded-Proto": "https"})
+    assert page.status_code == 200
+    set_cookie = page.headers.get("Set-Cookie", "")
+    assert "guestbook_csrf=" in set_cookie
+    assert "Secure" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=Lax" in set_cookie
+    assert "preload" in page.headers["Strict-Transport-Security"]
+
+
 def test_api_rate_limiting(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("GUESTBOOK_DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("GUESTBOOK_RATE_LIMIT_PER_MIN", "2")

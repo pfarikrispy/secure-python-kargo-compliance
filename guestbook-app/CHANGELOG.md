@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-21
+
+### Added
+- **PQC Readiness & Encryption Policy**: Added `compliance/pqc-policy.md` and reference `compliance/ingress-nginx-pqc-configmap.yaml` (TLS 1.3, hybrid `X25519MLKEM768` key exchange, 256-bit ciphers, `$ssl_curve` logging).
+- **Crypto-Agile ECDSA P-384 Certificates**: Added `charts/guestbook/templates/certificate.yaml` (`cert-manager.io/v1`) and P-384 `cert-manager` + forced HTTPS redirect annotations in `envs/staging/values.yaml` and `envs/prod/values.yaml`.
+- Unit test verifying `Secure; HttpOnly; SameSite=Lax` CSRF cookies behind TLS-terminating Ingress (`test_secure_csrf_cookie_behind_tls_proxy`).
+
+### Security
+- Added Werkzeug `ProxyFix` in `app/main.py` so `request.is_secure` enforces `Secure` CSRF cookies behind TLS Ingress, and upgraded HSTS to include `preload`.
+
+### Changed
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.4.0`), and `charts/guestbook/Chart.yaml` (`version: 0.6.0`, `appVersion: "3.4.0"`).
+
 ## [3.3.0] - 2026-12-16
 
 ### Security

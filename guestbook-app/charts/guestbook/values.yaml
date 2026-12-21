@@ -77,13 +77,27 @@ service:
 ingress:
   enabled: false
   className: nginx
-  annotations: {}
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
   hosts:
     - host: guestbook-dev.example.com
       paths:
         - path: /
           pathType: Prefix
   tls: []
+
+# Crypto-agile cert-manager Certificate settings (ECDSA P-384 baseline)
+tls:
+  certManager:
+    enabled: false
+    issuerName: letsencrypt-prod
+    issuerKind: ClusterIssuer
+    secretName: ""
+    privateKey:
+      algorithm: ECDSA
+      size: 384
+      rotationPolicy: Always
 
 resources:
   requests:

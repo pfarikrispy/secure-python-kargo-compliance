@@ -17,8 +17,8 @@ envs/
 
 ## Application Security (`app/main.py`)
 
-- **Security HTTP Headers**: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
-- **CSRF Protection**: Double-submit `HttpOnly` / `SameSite=Lax` cookie (`guestbook_csrf`) + hidden form field / `X-CSRF-Token` header verified with `hmac.compare_digest` on `POST /entries` (`403` on missing/invalid token).
+- **Security HTTP Headers**: `Content-Security-Policy`, `Strict-Transport-Security` (`preload`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **CSRF Protection & ProxyFix**: Werkzeug `ProxyFix` trusts `X-Forwarded-Proto/For/Host` from TLS-terminating Ingress so the double-submit `HttpOnly` / `SameSite=Lax` cookie (`guestbook_csrf`) always gets `Secure` under HTTPS; verified via `hmac.compare_digest` on `POST /entries` (`403` on missing/invalid token).
 - **Rate Limiting & Body Cap**: Thread-safe sliding-window per-client-IP rate limiter on `POST /entries` and `POST /api/entries` (`429 Too Many Requests` + `Retry-After`, configurable via `GUESTBOOK_RATE_LIMIT_PER_MIN`, default `30`), plus `16 KiB` `MAX_CONTENT_LENGTH`.
 
 Endpoints: `GET /`, `POST /entries`, `GET/POST /api/entries`, `GET /healthz`, `GET /version`.
@@ -61,6 +61,7 @@ Enforces CKAD & Checkov security controls (**0 skipped checks**, including `CKV_
 - `automountServiceAccountToken: false` on both `ServiceAccount` and Pod spec
 - `image.pullPolicy: Always`, immutable `image.digest` pinning, explicit non-`default` namespaces (`guestbook-{dev,staging,prod}`), and `/healthz` probes
 - `NetworkPolicy` (default-deny ingress/egress; Ingress controller → `8080` and kube-system DNS `53`), `PodDisruptionBudget` (`maxUnavailable: 1`), `topologySpreadConstraints`, and create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`)
+- **PQC & Stronger Encryption**: Crypto-agile `cert-manager` **ECDSA P-384** `Certificate` (`templates/certificate.yaml`, `rotationPolicy: Always`), reference **TLS 1.3 + `X25519MLKEM768`** `ingress-nginx` ConfigMap (`compliance/ingress-nginx-pqc-configmap.yaml`), and PQC migration policy (`compliance/pqc-policy.md`)
 - Admission-time Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance enforcement policy in `compliance/kyverno-verify-images.yaml`
 
 ```bash
