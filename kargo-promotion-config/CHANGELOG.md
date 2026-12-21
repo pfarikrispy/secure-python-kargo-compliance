@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-21
+
+### Added
+- Non-blocking `security:crypto-cbom` CI job (`allow_failure: true`) running `scripts/generate_cbom_and_audit.py`, publishing CycloneDX 1.6 CBOM (`cbom.cdx.json`), SARIF 2.1.0, and JUnit XML artifacts, plus baseline `compliance/cbom.cdx.json`.
+
+### Changed
+- Updated `README.md` with `security:crypto-cbom` documentation.
+
 ## [3.4.0] - 2026-12-21
 
 ### Changed

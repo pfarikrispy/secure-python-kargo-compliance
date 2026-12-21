@@ -103,6 +103,31 @@ secrets:gitleaks:
     reports:
       junit: "${REPORTS_DIR}/gitleaks-junit.xml"
 
+# 4b. Cryptographic audit & CycloneDX 1.6 CBOM generation (non-blocking advisory)
+security:crypto-cbom:
+  stage: security
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  allow_failure: true
+  <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - python3 scripts/generate_cbom_and_audit.py \
+        "${REPORTS_DIR}/cbom.cdx.json" \
+        "${REPORTS_DIR}/crypto-audit-junit.xml" \
+        "${REPORTS_DIR}/crypto-audit.sarif"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/cbom.cdx.json"
+      - "${REPORTS_DIR}/crypto-audit.sarif"
+      - "${REPORTS_DIR}/crypto-audit-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/crypto-audit-junit.xml"
+
 # 5. Static security scan of .gitlab-ci.yml with glsec (JUnit + SARIF)
 #    Fallback to ghcr.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 ci:glsec:
