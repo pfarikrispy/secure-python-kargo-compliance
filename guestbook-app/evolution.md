@@ -439,6 +439,51 @@ kargo-promotion-config/
 
 ---
 
+## Iteration 19 — Toolset Consolidation & Attack-Surface Reduction: Stage 1 (`v3.6.0`)
+
+**Goal:** Initiate the 6-stage toolset consolidation & CI attack-surface reduction roadmap while strictly preserving **two independent scanner opinions per critical security domain**: drop Hadolint (pairing Checkov + Trivy `misconfig`), upgrade Trivy multi-scanner checks (`vuln,misconfig,secret,license`) and offline verified SPDX DSSE base-image scanning (`trivy sbom`), add hash-locked `pip-audit==2.10.1` as a 2nd independent Python SCA database opinion, and enforce `inherit: { variables: false }` across all static read-only CI jobs.
+
+### `guestbook-app/` (`v3.6.0`)
+```text
+guestbook-app/
+├── .dockerignore                        [M]
+├── .gitlab/
+│   └── CODEOWNERS                       [M]
+├── .gitlab-ci.yml                       [M]
+├── .hadolint.yaml                       [D]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── evolution.md                         [M]
+├── pylock.dev.toml                      [M]
+├── pyproject.toml                       [M]
+├── requirements-dev.lock                [M]
+├── charts/
+│   └── guestbook/
+│       └── Chart.yaml                   [M]
+├── compliance/
+│   └── trusted-registries.yaml          [M]
+├── scripts/
+│   ├── pip_audit_to_reports.py          [A]
+│   ├── sarif_to_junit.py                [D]
+│   └── trivy-junit.tpl                  [M]
+└── tests/
+    └── test_pip_audit_reports.py        [A]
+```
+
+### Companion `kargo-promotion-config/` (`v3.6.0`)
+```text
+kargo-promotion-config/
+├── .gitlab-ci.yml                       [M]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── compliance/
+│   └── trusted-registries.yaml          [M]
+└── scripts/
+    └── trivy-junit.tpl                  [A]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -460,4 +505,5 @@ kargo-promotion-config/
 | 15 | `v3.2.1` (`bd9c771`) | Security Patch & CI Tooling Update | `pytest==9.0.3` (fixes `<9.0.2` vuln), regenerated lockfiles, digest-pinned Hadolint `v2.16.1`, Trivy `0.77.0`, Gitleaks `v8.30.1`, Checkov `3.4.15` |
 | 16 | `v3.3.0` (`81f0f86`) | Gunicorn 27.0.1 Major Security Upgrade | `gunicorn==27.0.1` (RFC 9110/9112 smuggling/DoS fixes + graceful SIGTERM), regenerated lockfiles (9 runtime packages) |
 | 17 | `v3.4.0` (`ebd2aab`) | PQC Readiness & P-384 Hardening | `ProxyFix` Secure CSRF cookies + HSTS preload, `cert-manager` ECDSA P-384 `Certificate`, PQC TLS 1.3 `X25519MLKEM768` ConfigMap & `compliance/pqc-policy.md` |
-| 18 | `v3.5.0` | Crypto Audit & CycloneDX 1.6 CBOM | Non-blocking `security:crypto-cbom` CI job (`allow_failure: true`), `scripts/generate_cbom_and_audit.py`, baseline `compliance/cbom.cdx.json`, `tests/test_crypto_cbom.py` |
+| 18 | `v3.5.0` (`08e4617`) | Crypto Audit & CycloneDX 1.6 CBOM | Non-blocking `security:crypto-cbom` CI job (`allow_failure: true`), `scripts/generate_cbom_and_audit.py`, baseline `compliance/cbom.cdx.json`, `tests/test_crypto_cbom.py` |
+| 19 | `v3.6.0` | Toolset Consolidation Stage 1 (2-Opinion Defense-in-Depth) | Dropped Hadolint (`Checkov` + `Trivy misconfig`), offline `trivy sbom` on verified SPDX DSSE attestations, hash-locked `pip-audit==2.10.1` (2nd Python SCA DB), `Trivy secret` + `Gitleaks`, static CI `inherit: variables: false` |
