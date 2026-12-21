@@ -2,7 +2,6 @@
 .gitignore
 .gitlab-ci.yml
 .checkov.yaml
-.glsec.yml
 compliance/
 .pytest_cache
 .venv

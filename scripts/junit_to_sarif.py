@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Convert a JUnit XML report (e.g. pytest) into SARIF 2.1.0 using only stdlib."""
+"""Convert a JUnit XML report (e.g. pytest) into SARIF 2.1.0 using defusedxml."""
 
 from __future__ import annotations
 
 import json
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from defusedxml import ElementTree as DefusedET
 
 
 def convert(junit_path: Path, sarif_path: Path, tool_name: str = "pytest") -> None:
-    root = ET.parse(junit_path).getroot()
+    root = DefusedET.parse(junit_path).getroot()
     results = []
 
     for tc in root.iter("testcase"):
