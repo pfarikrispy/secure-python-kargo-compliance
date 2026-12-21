@@ -36,7 +36,7 @@ lint:kustomize:
   script:
     - kubectl kustomize . >/dev/null
 
-# 2a. IaC security & compliance scan Opinion #1: Checkov (Kubernetes/Kargo, Kustomize, GitLab CI)
+# 2a. IaC Opinion #1 + GitLab CI Opinion #1: Checkov (Kubernetes/Kargo, Kustomize, GitLab CI)
 #     Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 iac:checkov:
   stage: security
@@ -60,7 +60,7 @@ iac:checkov:
     reports:
       junit: "${REPORTS_DIR}/checkov-junit.xml"
 
-# 2b. Multi-scanner Trivy filesystem check: IaC misconfig Opinion #2 + Secrets Opinion #2
+# 2b. Multi-scanner Trivy filesystem check: IaC Opinion #2 + Secrets Opinion #2
 #     Fallback to docker.io (digest-pinned): cgr.dev/chainguard/trivy requires paid tier
 security:trivy-fs:
   stage: security
@@ -103,31 +103,70 @@ security:trivy-fs:
     reports:
       junit: "${REPORTS_DIR}/trivy-fs-junit.xml"
 
-# 3. SAST scan with OpenGrep (Kargo YAML, promotion templates, CI)
-#    Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
-sast:opengrep:
+# 3a. Python SAST Opinion #1 on helper scripts: hash-locked PyCQA Bandit on Chainguard Python
+sast:bandit:
   stage: security
   image:
-    name: docker.io/wollomatic/opengrep:latest@sha256:88d4c0ab4128dc8feb65a3a9331851473002e46a4460d504837b11fe6c1642e2
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
-    - opengrep scan
-        --config auto
-        --error
-        --sarif-output "${REPORTS_DIR}/opengrep.sarif"
-        --junit-xml-output "${REPORTS_DIR}/opengrep-junit.xml"
-        .
+    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
+    - |
+      set +e
+      bandit -r scripts -f json -o "${REPORTS_DIR}/bandit.json"
+      BANDIT_EXIT=$?
+      python3 scripts/bandit_to_reports.py \
+        "${REPORTS_DIR}/bandit.json" \
+        "${REPORTS_DIR}/bandit-junit.xml" \
+        "${REPORTS_DIR}/bandit.sarif"
+      REPORT_EXIT=$?
+      set -e
+      if [ "${BANDIT_EXIT}" -ne 0 ] || [ "${REPORT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
   artifacts:
     when: always
     expire_in: 30 days
     paths:
-      - "${REPORTS_DIR}/opengrep.sarif"
-      - "${REPORTS_DIR}/opengrep-junit.xml"
+      - "${REPORTS_DIR}/bandit.sarif"
+      - "${REPORTS_DIR}/bandit-junit.xml"
     reports:
-      junit: "${REPORTS_DIR}/opengrep-junit.xml"
+      junit: "${REPORTS_DIR}/bandit-junit.xml"
+
+# 3b. Python SAST & Bug/Lint Opinion #2 on helper scripts: hash-locked Ruff (S, B, F, E9) on Chainguard Python
+sast:ruff:
+  stage: security
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  <<: *isolated_default_job
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - pip install --no-cache-dir --no-deps --require-hashes -r requirements-dev.lock
+    - |
+      set +e
+      ruff check --target-version py313 --select S,B,F,E9 \
+        --output-format sarif --output-file "${REPORTS_DIR}/ruff.sarif" scripts
+      SARIF_EXIT=$?
+      ruff check --target-version py313 --select S,B,F,E9 \
+        --output-format junit --output-file "${REPORTS_DIR}/ruff-junit.xml" scripts
+      JUNIT_EXIT=$?
+      set -e
+      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
+        exit 1
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/ruff.sarif"
+      - "${REPORTS_DIR}/ruff-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/ruff-junit.xml"
 
 # 4. Full-git-history secret detection Opinion #1: Gitleaks
 #    Fallback to docker.io (digest-pinned): cgr.dev/chainguard/gitleaks requires paid tier
@@ -190,38 +229,8 @@ security:crypto-cbom:
     reports:
       junit: "${REPORTS_DIR}/crypto-audit-junit.xml"
 
-# 5. Static security scan of .gitlab-ci.yml with glsec (JUnit + SARIF)
-#    Fallback to ghcr.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
-ci:glsec:
-  stage: ci-compliance
-  image:
-    name: ghcr.io/glsec/glsec:latest@sha256:e7883359cc681af4cd7b80aacff1fd436c878d31258415402ab5963a0b0fde30
-    entrypoint: [""]
-  <<: *isolated_default_job
-  before_script:
-    - mkdir -p "${REPORTS_DIR}"
-  script:
-    - |
-      set +e
-      glsec --config .glsec.yml --format sarif .gitlab-ci.yml > "${REPORTS_DIR}/glsec.sarif"
-      SARIF_EXIT=$?
-      glsec --config .glsec.yml --format junit .gitlab-ci.yml > "${REPORTS_DIR}/glsec-junit.xml"
-      JUNIT_EXIT=$?
-      set -e
-      if [ "${SARIF_EXIT}" -ne 0 ] || [ "${JUNIT_EXIT}" -ne 0 ]; then
-        exit 1
-      fi
-  artifacts:
-    when: always
-    expire_in: 30 days
-    paths:
-      - "${REPORTS_DIR}/glsec.sarif"
-      - "${REPORTS_DIR}/glsec-junit.xml"
-    reports:
-      junit: "${REPORTS_DIR}/glsec-junit.xml"
-
-# 6. Trusted-registry & digest-pinning compliance check (zero unpinned runtime pip installs)
-ci:gitlab-compliance:
+# 5. GitLab CI & Registry Supply-Chain Compliance Opinion #2 (alongside Checkov gitlab_ci)
+ci:pipeline-compliance:
   stage: ci-compliance
   image:
     name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
@@ -230,30 +239,13 @@ ci:gitlab-compliance:
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
-    - |
-      set +e
-      COMPLIANCE_EXIT=0
-      if command -v gitlab-compliance >/dev/null 2>&1; then
-        gitlab-compliance -f compliance/ -p .gitlab-ci.yml --junit-xml "${REPORTS_DIR}/gitlab-compliance-junit.xml"
-        COMPLIANCE_EXIT=$?
-        if [ -f "${REPORTS_DIR}/gitlab-compliance-junit.xml" ]; then
-          python3 scripts/junit_to_sarif.py "${REPORTS_DIR}/gitlab-compliance-junit.xml" "${REPORTS_DIR}/gitlab-compliance.sarif" "gitlab-compliance"
-        fi
-      fi
-      python3 scripts/check_trusted_registries.py \
+    - python3 scripts/check_trusted_registries.py \
         "${REPORTS_DIR}/trusted-registries-junit.xml" \
         "${REPORTS_DIR}/trusted-registries.sarif"
-      REGISTRY_EXIT=$?
-      set -e
-      if [ "${COMPLIANCE_EXIT}" -ne 0 ] || [ "${REGISTRY_EXIT}" -ne 0 ]; then
-        exit 1
-      fi
   artifacts:
     when: always
     expire_in: 30 days
     paths:
-      - "${REPORTS_DIR}/gitlab-compliance.sarif"
-      - "${REPORTS_DIR}/gitlab-compliance-junit.xml"
       - "${REPORTS_DIR}/trusted-registries.sarif"
       - "${REPORTS_DIR}/trusted-registries-junit.xml"
     reports:

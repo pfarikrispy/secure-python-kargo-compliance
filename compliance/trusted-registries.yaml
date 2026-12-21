@@ -11,6 +11,4 @@ trusted_registries:
 approved_fallbacks:
   docker.io/aquasec/trivy: "cgr.dev/chainguard/trivy requires paid tier; digest-pinned upstream fallback"
   docker.io/bridgecrew/checkov: "No free hardened equivalent in dhi.io or cgr.dev"
-  docker.io/wollomatic/opengrep: "No free hardened equivalent in dhi.io or cgr.dev"
   docker.io/zricethezav/gitleaks: "cgr.dev/chainguard/gitleaks requires paid tier; digest-pinned upstream fallback"
-  ghcr.io/glsec/glsec: "No free hardened equivalent in dhi.io or cgr.dev"
