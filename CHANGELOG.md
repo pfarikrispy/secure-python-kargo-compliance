@@ -5,10 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [3.3.0] - 2026-12-21
+## [3.4.0] - 2026-12-21
 
 ### Changed
-- Aligned release version with `guestbook-app` `v3.3.0` (`gunicorn 27.0.1` RFC 9110/9112 security upgrade, PQC TLS 1.3 `X25519MLKEM768` + ECDSA P-384 `cert-manager` hardening, and Werkzeug `ProxyFix` Secure cookies).
+- Aligned release version with `guestbook-app` `v3.4.0` (PQC TLS 1.3 `X25519MLKEM768` + ECDSA P-384 `cert-manager` hardening, `compliance/pqc-policy.md`, and Werkzeug `ProxyFix` Secure cookies).
+
+## [3.3.0] - 2026-12-16
+
+### Changed
+- Aligned release version with `guestbook-app` `v3.3.0` (`gunicorn 27.0.1` RFC 9110/9112 security upgrade and regenerated lockfiles).
 
 ## [3.2.1] - 2026-12-16
 
