@@ -1,0 +1,63 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:59a1d48c-97f0-44c7-86bc-111f767773dc",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-21T13:49:43Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "guestbook-cbom-auditor",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "name": "kargo-promotion-config"
+    }
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "hash-sha256",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 1
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": ".gitlab-ci.yml:18"
+          },
+          {
+            "location": ".gitlab-ci.yml:29"
+          },
+          {
+            "location": ".gitlab-ci.yml:53"
+          },
+          {
+            "location": ".gitlab-ci.yml:79"
+          },
+          {
+            "location": ".gitlab-ci.yml:110"
+          },
+          {
+            "location": ".gitlab-ci.yml:136"
+          },
+          {
+            "location": ".gitlab-ci.yml:165"
+          }
+        ]
+      }
+    }
+  ]
+}
