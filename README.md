@@ -86,6 +86,7 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
 | `security` | `sca:trivy-fs` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | SCA CVE & OSS license scan on lockfiles → `trivy-sca.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | Scans Git history for secrets (`--redact`) → `gitleaks.{sarif,-junit.xml}` |
+| `security` | `security:crypto-cbom` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Audits weak TLS/keys/ciphers/hashes & generates CycloneDX 1.6 CBOM → `cbom.cdx.json`, `crypto-audit.{sarif,-junit.xml}` |
 | `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
 | `package` | `build:distroless-image` | `gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:...` *(fallback)* | Rootless build & push of candidate `:$CI_COMMIT_SHORT_SHA` image |
 | `container-scan` | `scan:container-cve` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image (`HIGH,CRITICAL`) → `trivy.{sarif,-junit.xml}` |
@@ -108,4 +109,5 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 checkov --config-file .checkov.yaml
 python3.13 scripts/check_dockerfile_digests.py
 python3.13 scripts/check_trusted_registries.py
+python3.13 scripts/generate_cbom_and_audit.py
 ```
