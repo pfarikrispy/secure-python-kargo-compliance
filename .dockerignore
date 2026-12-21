@@ -1,7 +1,6 @@
 .git
 .gitignore
 .gitlab-ci.yml
-.hadolint.yaml
 .checkov.yaml
 .glsec.yml
 compliance/
