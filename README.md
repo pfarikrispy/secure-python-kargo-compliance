@@ -128,6 +128,7 @@ All CI checks publish results as GitLab CI artifacts (`when: always`) in **both 
 | **glsec** | Static security linter for `.gitlab-ci.yml` | Yes | Yes | JUnit + SARIF |
 | **Trusted-Registry Compliance** | `dhi.io`/`cgr.dev` registry policy + fallback tracking | Yes | Yes | JUnit + SARIF |
 | **Upstream Base-Image Verification** | Cosign signature + SPDX SBOM attestation + Trivy CVE scan on base images | Yes | — | JUnit + SARIF + SPDX |
+| **Crypto Audit & CBOM (`allow_failure`)** | Weak TLS/key/cipher/hash audit + CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`) | Yes | Yes | JUnit + SARIF + CBOM |
 | **Cosign + SLSA v1.0 + Kyverno** | Keyless OIDC signing (image, SBOM blob, OCI Helm chart), SLSA v1.0 & CycloneDX attestations, pre-deploy + Kyverno admission enforcement | Yes | — | Sigstore / Rekor / SLSA |
 
 ## Tools, Utilities & Applications Inventory
