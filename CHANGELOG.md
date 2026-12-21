@@ -5,6 +5,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-21
+
+### Architectural Explainer: Multi-Stage Toolset Consolidation & Attack-Surface Reduction (`v3.6.0`+)
+
+Between `v1.0.0` and `v3.5.0`, the project organically grew to ~35 distinct tools, 12+ CI container images spanning 5 registries (`cgr.dev`, `docker.io`, `ghcr.io`, `gcr.io`, `registry.gitlab.com`), 4 Python lockfiles, multiple Kubernetes controllers, and legacy `v1.0.0` VM artifacts. While every addition solved a specific compliance or security requirement, that cumulative sprawl increases our **supply-chain attack surface**, **digest-pinning churn**, and **CI credential blast radius**.
+
+Starting in `v3.6.0`, we are executing a **6-stage consolidation roadmap** governed by three architectural invariants (to be reviewed and refined after each stage):
+
+1. **Two-Scanner Defense-in-Depth (No Single-Tool Monoculture):** Collapsing every static security check into a single tool (e.g., relying solely on Trivy for IaC, Dockerfile, SCA, secrets, and CI checks) would put excessive trust in one parser, one rule engine, and one vulnerability feed. Instead, we require **at least two independent scanner opinions or vulnerability databases per critical security domain**, while eliminating 3rd-tool overlap and single-purpose fallback containers.
+2. **Prefer Hash-Locked Packages on Hardened `cgr.dev/chainguard/*` Images over Third-Party Containers:** Adding a SHA-256 hash-locked Python wheel (`--require-hashes`) to our already-verified `cgr.dev/chainguard/python:latest-dev` image introduces far less supply-chain risk than pulling an unverified third-party Docker Hub or GHCR container image.
+3. **Least-Privilege CI Variable Isolation (`inherit: { variables: false }`):** Static read-only lint, security, test, and compliance jobs must opt out of global pipeline variable inheritance and declare only minimal non-secret variables (`REPORTS_DIR`, `RUNNER_GENERATE_ARTIFACTS_METADATA`), narrowing the blast radius of any third-party scanner execution.
+
+#### Choices Made & Implemented in Stage 1 (`v3.6.0` — Static IaC, Dockerfile, Secrets, Offline SBOM & Python SCA)
+
+- **Dropped Hadolint (`-1` `docker.io` fallback image) in favor of `Checkov` + `Trivy misconfig`:** Previously, `Dockerfile` was checked by three tools (`Hadolint`, `Checkov`, and `check_dockerfile_digests.py`). Enabling `misconfig` inside our existing `Trivy` filesystem scan pairs **Checkov** (Opinion #1) with **Trivy `misconfig`** (Opinion #2) across all Dockerfiles, Helm templates, and Kubernetes manifests, while `scripts/check_dockerfile_digests.py` continues enforcing `@sha256:` pinning on `Dockerfile`, `Dockerfile.*`, and `*.Dockerfile`.
+- **Retained Gitleaks + enabled Trivy `secret` (`+0` images, 2-opinion secret detection across history, tree & image layers):** Rather than replacing Gitleaks, we paired `gitleaks git` (`GIT_DEPTH: 0` full commit history) with `trivy fs --scanners ...,secret` (working tree) and `trivy image --scanners vuln,secret` (compiled container layers).
+- **Switched `scan:base-image-sbom` from redundant `trivy image` pulls to offline `trivy sbom` on verified SPDX DSSE attestations:** Multi-arch Chainguard OCI indexes wrap child platform digests inside an index SPDX attestation. `verify:base-images` now verifies both the index and the `linux/amd64` platform Cosign signature + SPDX DSSE attestation (`base-*.spdx.dsse.json`), and `scan:base-image-sbom` scans those verified attestations offline via `trivy sbom` (`attest-spdx-json`) without re-pulling image layers.
+- **Added hash-locked `pip-audit==2.10.1` (`+0` images, 2nd independent Python SCA database):** Running on `cgr.dev/chainguard/python:latest-dev` with `--require-hashes --disable-pip --strict --vulnerability-service pypi`, `sca:pip-audit` cryptographically validates all PyPI SHA-256 hashes in `requirements.lock` and `requirements-dev.lock` while querying the PyPA Advisory Database alongside Trivy's vulnerability DB.
+- **Isolated CI variable inheritance (`inherit: { variables: false }`):** Applied across all 12 static read-only lint, security, test, and compliance jobs in `.gitlab-ci.yml`.
+
+#### Upcoming Consolidation Roadmap & Implications (Stages 2–6 — Choices Refined After Each Stage)
+
+- **Stage 2 — SAST & `.gitlab-ci.yml` Compliance:** Evaluate replacing the unofficial `docker.io/wollomatic/opengrep:latest` container (which downloads rules at runtime via `--config auto`) and `ghcr.io/glsec/glsec:latest` (plus the dead `if command -v gitlab-compliance` shell block) with **two** hash-locked offline Python SAST engines (`bandit` + `ruff` `S` rules on `cgr.dev/chainguard/python`) and **two** `.gitlab-ci.yml` compliance opinions (`Checkov gitlab_ci` + expanded `check_trusted_registries.py` enforcing `@sha256:`, `inherit: variables: false`, and safe `script:` rules). *Implications:* Eliminates 2 community `:latest` fallback containers and runtime network rule downloads while upgrading Python SAST from 1 to 2 independent engines.
+- **Stage 3 — Container Image Builder (`Kaniko` vs. Rootless `BuildKit`):** Evaluate replacing archived `gcr.io/kaniko-project/executor` (archived upstream in 2025 with frozen Go dependencies) with actively maintained rootless `moby/buildkit:rootless` (or Chainguard/Buildah equivalents). *Implications:* Removes an unmaintained GCR build container and unlocks BuildKit cache/OCI exports, subject to unprivileged GitLab Runner `seccomp`/userns compatibility.
+- **Stage 4 — OCI Registry Tagging (`Crane` vs. `Cosign` / `BuildKit`):** Evaluate whether `cgr.dev/chainguard/crane` should be consolidated into existing `cosign` / `buildkit` steps or deliberately retained as a minimal zero-CVE Chainguard utility that cleanly promotes candidate SHA manifests to SemVer tags without re-pushing layers. *Implications:* Balances `-1` Chainguard CLI image against explicit post-scan tag gating clarity.
+- **Stage 5 — Kubernetes Controllers & Certificate Deduplication:** Evaluate replacing `Argo Rollouts` `AnalysisTemplate` CRDs with Kargo's native `http` verification capabilities (eliminating a full cluster operator if progressive canarying is unused) and deduplicating `cert-manager` Ingress annotations vs. explicit `charts/guestbook/templates/certificate.yaml` so ECDSA P-384 certificate ownership has a single source of truth. *Implications:* Shrinks cluster CRD/controller attack surface and avoids `ingress-shim` vs. explicit `Certificate` drift.
+- **Stage 6 — Legacy VM Pruning, Lockfile Deduplication & Script Consolidation:** Evaluate removing legacy `v1.0.0` VM files (`deploy/`, `envs/*/{release.yaml,config.yaml,inventory.ini}`) from `main` (permanently preserved in tag `v1.0.0` and `evolution.md`), dropping experimental `pip lock` `pylock*.toml` files (`4 → 2` lockfiles), and consolidating stdlib JUnit/SARIF converters under `scripts/`. *Implications:* Reduces repository clutter, experimental tooling churn, and script maintenance overhead.
+
+### Added
+- Hash-locked `pip-audit==2.10.1` in `pyproject.toml`, `pylock.dev.toml`, and `requirements-dev.lock`, plus `sca:pip-audit` CI job (`--require-hashes --disable-pip --strict --vulnerability-service pypi`), stdlib JUnit XML + SARIF 2.1.0 converter (`scripts/pip_audit_to_reports.py`), and unit tests (`tests/test_pip_audit_reports.py`).
+- Static CI variable isolation (`inherit: { variables: false }` via `.isolated_default_job` and explicit non-secret `variables:`) across all read-only lint, security, test, and compliance jobs in `.gitlab-ci.yml`.
+- `[tool.pytest.ini_options]` (`pythonpath = ["."]`) in `pyproject.toml`.
+
+### Changed
+- Upgraded `scripts/trivy-junit.tpl` to emit JUnit testsuites for `.Vulnerabilities`, `.Misconfigurations`, `.Secrets`, and `.Licenses` with XML escaping.
+- Upgraded `sca:trivy-fs` to `security:trivy-fs` (`--scanners vuln,misconfig,secret,license`) and `scan:container-cve` to `--scanners vuln,secret`.
+- Updated `verify:base-images` to resolve multi-arch OCI indexes to verified `linux/amd64` platform SPDX DSSE attestations (`base-*.spdx.dsse.json`), and updated `scan:base-image-sbom` to scan them offline via `trivy sbom` instead of re-pulling upstream images.
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.6.0`), and `charts/guestbook/Chart.yaml` (`version: 0.8.0`, `appVersion: "3.6.0"`).
+
+### Removed
+- `lint:hadolint` CI job, `.hadolint.yaml`, `scripts/sarif_to_junit.py`, and `docker.io/hadolint/hadolint` fallback exception in `compliance/trusted-registries.yaml` (replaced by `Checkov` + `Trivy misconfig` + `lint:dockerfile-digests`).
+
 ## [3.5.0] - 2026-12-21
 
 ### Added
