@@ -5,6 +5,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-21
+
+### Architectural Explainer: Multi-Stage Toolset Consolidation & Attack-Surface Reduction (`v3.6.0`+)
+
+Between `v0.1.0` and `v3.5.0`, the combined `guestbook-app` and `kargo-promotion-config` platform accumulated ~35 tools, 12+ CI container images across 5 registries, multiple Kubernetes operators, and overlapping static linters. Starting in `v3.6.0`, both repositories follow a **6-stage consolidation roadmap** designed to shrink supply-chain attack surface and credential exposure without creating single-scanner blindspots (choices are reviewed and refined at each stage):
+
+1. **Two-Scanner Defense-in-Depth (No Single-Tool Monoculture):** Critical security domains maintain **two independent scanner opinions** rather than trusting one tool alone.
+2. **Hardened `cgr.dev/chainguard/*` Images & Hash-Locked Packages First:** Favor verified Chainguard images and SHA-256 hash-locked packages over extra third-party fallback containers.
+3. **Static CI Variable Isolation (`inherit: { variables: false }`):** All static read-only CI jobs opt out of global pipeline variable inheritance and receive only explicit non-secret variables (`REPORTS_DIR`, `RUNNER_GENERATE_ARTIFACTS_METADATA`).
+
+#### Choices Made & Implemented in Stage 1 (`v3.6.0`)
+
+- **Added 2nd-Opinion Kubernetes/Kargo Misconfiguration & Working-Tree Secret Scanning (`security:trivy-fs`):** Previously, Kargo Kubernetes manifests were scanned for IaC misconfigurations only by `Checkov` and for secrets only by `Gitleaks`. Adding `trivy fs --scanners misconfig,secret` (reusing the exact digest-pinned `docker.io/aquasec/trivy:0.77.0` image already approved in `guestbook-app`) pairs **Checkov + Trivy `misconfig`** for Kubernetes/Kargo YAML and **Gitleaks + Trivy `secret`** for secrets, publishing both JUnit XML (`scripts/trivy-junit.tpl`) and SARIF 2.1.0 artifacts.
+- **Enforced Static CI Variable Isolation (`inherit: { variables: false }`):** Applied across all 8 static lint, security, and CI compliance jobs in `.gitlab-ci.yml`, plus enabled `RUNNER_GENERATE_ARTIFACTS_METADATA: "true"`.
+- **Aligned with `guestbook-app` `v3.6.0` Stage 1 Consolidation:** Dropped `Hadolint` in `guestbook-app`, switched upstream base-image checks to offline `trivy sbom` against verified Chainguard SPDX DSSE attestations, and added hash-locked `pip-audit==2.10.1` as a 2nd independent Python SCA database opinion.
+
+#### Upcoming Consolidation Roadmap & Implications (Stages 2–6 — Choices Refined After Each Stage)
+
+- **Stage 2 — SAST & `.gitlab-ci.yml` Compliance:** Evaluate replacing community `:latest` fallback images `docker.io/wollomatic/opengrep` (runtime `--config auto` network rule downloads) and `ghcr.io/glsec/glsec` (plus the dead `if command -v gitlab-compliance` block) with hash-locked offline Python SAST (`bandit` + `ruff` `S` rules on Chainguard Python) and 2-opinion `.gitlab-ci.yml` compliance (`Checkov gitlab_ci` + expanded `check_trusted_registries.py` enforcing `@sha256:`, `inherit: variables: false`, and safe `script:` rules). *Implications:* Removes 2 fallback container images in `kargo-promotion-config` (dropping fallback images from 5 → 3: `checkov`, `trivy`, `gitleaks`) while strengthening deterministic `.gitlab-ci.yml` supply-chain checks.
+- **Stage 3 — Container Image Builder (`guestbook-app`):** Evaluate replacing archived `gcr.io/kaniko-project/executor` with actively maintained rootless `BuildKit`.
+- **Stage 4 — OCI Registry Tagging (`guestbook-app`):** Evaluate consolidating or retaining `cgr.dev/chainguard/crane` for post-scan SemVer promotion gating.
+- **Stage 5 — Kubernetes Controllers & Verification (`kargo-promotion-config` + `guestbook-app`):** Evaluate replacing `Argo Rollouts` `AnalysisTemplate` resources (`verification/vm-*.yaml`) with Kargo's native HTTP verification/soak capabilities (removing the `Argo Rollouts` cluster controller dependency when canary rollouts are unused) and deduplicating `cert-manager` Ingress annotations vs. explicit `Certificate` resources.
+- **Stage 6 — Legacy Artifact & Script Cleanup:** Evaluate pruning legacy `v1.0.0` VM artifacts from `main` (preserved in `v1.0.0` tag history), deduplicating Python lockfiles (`4 → 2`), and consolidating shared stdlib JUnit/SARIF report helpers in `scripts/`.
+
+### Added
+- `security:trivy-fs` CI job (`trivy fs --scanners misconfig,secret --severity HIGH,CRITICAL --skip-files credentials/secrets.example.yaml`) and multi-scanner JUnit template `scripts/trivy-junit.tpl`, providing a 2nd independent IaC and secret-scanning opinion alongside Checkov and Gitleaks.
+- Static CI variable isolation (`inherit: { variables: false }`) across all jobs in `.gitlab-ci.yml`, plus `RUNNER_GENERATE_ARTIFACTS_METADATA: "true"`.
+- Documented `docker.io/aquasec/trivy` in `compliance/trusted-registries.yaml`.
+
+### Changed
+- Updated `README.md` with `security:trivy-fs` and CI variable isolation documentation.
+
 ## [3.5.0] - 2026-12-21
 
 ### Added
