@@ -462,12 +462,15 @@ test:python:
 # Stage: package (only runs after upstream base-image, SAST, SCA & unit tests pass)
 # ==============================================================================
 
-# 9. Build and push candidate SHA image (SemVer tag is published only after Trivy & compliance pass)
-#    Fallback to gcr.io (digest-pinned): cgr.dev/chainguard/kaniko requires paid tier
+# 9. Build and push candidate SHA image with rootless BuildKit (SemVer tag is published only after Trivy & compliance pass)
+#    Fallback to official docker.io/moby/buildkit:v0.35.2-rootless (digest-pinned):
+#    dhi.io/buildkit:0.35-debian13 is inherently rootless with the exact same buildctl-daemonless.sh interface,
+#    but requires Docker ID auth (`DOCKER_AUTH_CONFIG`); swap the image line to `dhi.io/buildkit:0.35-debian13@sha256:...`
+#    once DHI registry credentials are configured on your GitLab Runner.
 build:distroless-image:
   stage: package
   image:
-    name: gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:c3109d5926a997b100c4343944e06c6b30a6804b2f9abe0994d3de6ef92b028e
+    name: docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
     entrypoint: [""]
   needs:
     - job: verify:base-images
@@ -476,14 +479,27 @@ build:distroless-image:
     - job: sast:ruff
     - job: sca:pip-audit
     - job: test:python
+  variables:
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
   <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}" ~/.docker
   script:
-    - mkdir -p /kaniko/.docker
-    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
-    - /kaniko/executor
-        --context "${CI_PROJECT_DIR}"
-        --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-        --destination "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > ~/.docker/config.json
+    - chmod 600 ~/.docker/config.json
+    - buildctl-daemonless.sh build
+        --frontend dockerfile.v0
+        --local context="${CI_PROJECT_DIR}"
+        --local dockerfile="${CI_PROJECT_DIR}"
+        --import-cache "type=registry,ref=${IMAGE_REPO}:buildcache"
+        --export-cache "type=registry,ref=${IMAGE_REPO}:buildcache,mode=max"
+        --output "type=image,name=${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA},push=true"
+        --metadata-file "${REPORTS_DIR}/build-metadata.json"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/build-metadata.json"
 
 # ==============================================================================
 # Stage: container-scan
