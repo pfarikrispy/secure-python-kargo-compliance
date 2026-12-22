@@ -9,7 +9,6 @@
 # [Security & Compliance]
 # /Dockerfile                              @security-team @platform-team
 # /.checkov.yaml                           @security-team @platform-team
-# /.glsec.yml                              @security-team @platform-team
 # /compliance/                             @security-team
 # /scripts/                                @security-team @platform-team
 

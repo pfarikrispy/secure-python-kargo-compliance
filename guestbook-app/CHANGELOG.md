@@ -5,6 +5,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-22
+
+### Architectural Explainer: Stage 2 Consolidation — Replacing `glsec`, `gitlab-compliance`, and Unofficial `opengrep`
+
+Continuing the multi-stage toolset consolidation roadmap introduced in `v3.6.0`, Stage 2 targets `.gitlab-ci.yml` compliance and SAST, removing **two more third-party community `:latest` fallback container images** (`ghcr.io/glsec/glsec:latest` and `docker.io/wollomatic/opengrep:latest`) while **increasing** Python SAST coverage from 1 to 2 independent offline engines and **tightening** `.gitlab-ci.yml` supply-chain enforcement.
+
+#### Why We Replaced `glsec` and `gitlab-compliance`
+1. **Dead `gitlab-compliance` Code Path:** After `v2.0.0` removed unpinned runtime `pip install gitlab-compliance` from `ci:gitlab-compliance` (running on `cgr.dev/chainguard/python:latest-dev`), the `if command -v gitlab-compliance` branch never executed in CI. Keeping `compliance/gitlab-ci.feature` and non-existent `reports/gitlab-compliance.{sarif,-junit.xml}` artifact paths created misleading "green" expectations without executing any BDD checks.
+2. **Supply-Chain Risk of `ghcr.io/glsec/glsec:latest`:** `glsec` was pulled from a community `:latest` GHCR image (no free `dhi.io` or `cgr.dev` equivalent), yet its primary checks (`GL001` mutable image tags, remote `curl | sh` execution, and pipeline misconfigurations) overlapped heavily with **Checkov's `gitlab_ci` framework** (already running 59 checks on `guestbook-app` and 13 on `kargo-promotion-config`).
+3. **Preserving 2 Independent `.gitlab-ci.yml` Opinions (`Checkov gitlab_ci` + `ci:pipeline-compliance`):** Rather than leaving `.gitlab-ci.yml` with only Checkov, we upgraded our stdlib-only `scripts/check_trusted_registries.py` (running on verified `cgr.dev/chainguard/python:latest-dev` in the renamed `ci:pipeline-compliance` job, gated into `release:*`) to enforce deterministic supply-chain invariants covered by unit tests (`tests/test_ci_compliance.py`):
+   - **`TRUSTED-REG-001` / `TRUSTED-REG-002`**: Trusted hardened registry enforcement (`dhi.io/`, `cgr.dev/`, `registry.gitlab.com/`) with documented fallback advisories.
+   - **`CI-PIN-001`** *(replaces `glsec GL001`)*: Every `image:` and `services:` entry in `.gitlab-ci.yml` must end with an immutable `@sha256:<64-hex>` digest.
+   - **`CI-ISOLATE-001`** *(stronger than `glsec`)*: Every static read-only job (`lint`, `security`, `test`, `ci-compliance`) using an external fallback image must enforce `inherit: { variables: false }`.
+   - **`CI-SCRIPT-001`** *(replaces `glsec` script-injection checks)*: Bans `curl`/`wget` piped directly into shells or interpreters (`sh`, `bash`, `python`, etc.) across `before_script`, `script`, and `after_script`.
+   - **`CI-SCRIPT-002`** *(stronger than `glsec`)*: Bans any `pip install` in CI scripts that omits `--require-hashes` (allowing only local `--no-deps -e .`).
+
+#### Why We Replaced Unofficial `wollomatic/opengrep:latest` with Offline `Bandit` + `Ruff`
+- `docker.io/wollomatic/opengrep:latest` was an unofficial personal Docker Hub build and used `--config auto`, which fetched SAST rules over the network at CI runtime (a reproducibility and supply-chain risk), while still providing only **one** Python SAST opinion.
+- Pinning and SHA-256 hash-locking **`bandit==1.9.4`** (PyCQA AST engine) and **`ruff==0.17.8`** (independent Rust parser running `flake8-bandit` `S` + `bugbear` `B` + `pyflakes` `F` + `E9` rules) inside `requirements-dev.lock` added only **1** transitive package (`stevedore==5.10.0`), runs 100% offline inside `cgr.dev/chainguard/python:latest-dev`, and immediately caught two real security improvements we remediated directly:
+  - **`B104` / `S104`**: Changed the local dev-server default bind in `app/main.py` from `0.0.0.0` to `127.0.0.1` (while `Dockerfile` explicitly sets `ENV GUESTBOOK_HOST=0.0.0.0` for Gunicorn in containers).
+  - **`B314` / `S314`**: Switched `scripts/junit_to_sarif.py` from stdlib `xml.etree.ElementTree.parse` to `defusedxml.ElementTree.parse`.
+
+#### Refined Roadmap Outlook (Stages 3–6)
+- **Fallback Container Count So Far:** Reduced unique fallback CI images in `guestbook-app` from **7** (`v3.5.0`) → **6** (`v3.6.0`) → **4** (`v3.7.0`: `checkov`, `trivy`, `gitleaks`, `kaniko`), and eliminated `ghcr.io` entirely.
+- **Next Up — Stage 3 (`Kaniko` → Rootless `BuildKit`):** Replace archived `gcr.io/kaniko-project/executor:v1.23.2-debug` (eliminating `gcr.io` as well) with actively maintained digest-pinned `docker.io/moby/buildkit` rootless, subject to GitLab Runner unprivileged userns compatibility. Stages 4–6 (`Crane`, `Argo Rollouts`/`cert-manager`, legacy VM/`pylock*.toml` cleanup) remain queued for subsequent review.
+
+### Added
+- Hash-locked `bandit==1.9.4` and `ruff==0.17.8` in `pyproject.toml`, `pylock.dev.toml`, and `requirements-dev.lock`, plus `[tool.ruff]` configuration (`S, B, F, E9` rules) in `pyproject.toml`.
+- `sast:bandit` and `sast:ruff` CI jobs on `cgr.dev/chainguard/python:latest-dev` (isolated variables, offline hash-verified installs, JUnit + SARIF artifacts), stdlib converter `scripts/bandit_to_reports.py`, and unit tests (`tests/test_bandit_reports.py`).
+- Expanded `.gitlab-ci.yml` supply-chain compliance rules (`CI-PIN-001`, `CI-ISOLATE-001`, `CI-SCRIPT-001`, `CI-SCRIPT-002`) in `scripts/check_trusted_registries.py` with unit tests (`tests/test_ci_compliance.py`).
+
+### Security
+- Hardened local dev-server default bind in `app/main.py` from `0.0.0.0` to `127.0.0.1` (`B104`/`S104`).
+- Switched JUnit XML parsing in `scripts/junit_to_sarif.py` (and XML test assertions) to `defusedxml.ElementTree` (`B314`/`S314`).
+
+### Changed
+- Renamed `ci:gitlab-compliance` to `ci:pipeline-compliance` and updated `release:*` `needs:` gates to require both `iac:checkov` and `ci:pipeline-compliance` (and gated `build:distroless-image` on `sast:bandit` and `sast:ruff`).
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.7.0`), and `charts/guestbook/Chart.yaml` (`version: 0.9.0`, `appVersion: "3.7.0"`).
+
+### Removed
+- `sast:opengrep`, `ci:glsec`, dead `gitlab-compliance` shell block, `.glsec.yml`, `compliance/gitlab-ci.feature`, and `wollomatic/opengrep` + `ghcr.io/glsec/glsec` fallback entries in `compliance/trusted-registries.yaml`.
+
 ## [3.6.0] - 2026-12-21
 
 ### Architectural Explainer: Multi-Stage Toolset Consolidation & Attack-Surface Reduction (`v3.6.0`+)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405 # serializes outgoing JUnit XML only; never parses XML
 from pathlib import Path
 
 

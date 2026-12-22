@@ -298,7 +298,7 @@ def _add_entry(db_path: str, author: str, message: str) -> dict[str, Any]:
 
 def main() -> None:
     app = create_app()
-    host = os.getenv("GUESTBOOK_HOST", "0.0.0.0")
+    host = os.getenv("GUESTBOOK_HOST", "127.0.0.1")
     port = int(os.getenv("GUESTBOOK_PORT", "8080"))
     app.run(host=host, port=port)
 

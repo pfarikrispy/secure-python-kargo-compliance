@@ -2,6 +2,17 @@ lock-version = "1.0"
 created-by = "pip"
 
 [[packages]]
+name = "bandit"
+version = "1.9.4"
+
+[[packages.wheels]]
+name = "bandit-1.9.4-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/05/a4/a26d5b25671d27e03afb5401a0be5899d94ff8fab6a698b1ac5be3ec29ef/bandit-1.9.4-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e"
+
+[[packages]]
 name = "blinker"
 version = "1.9.0"
 
@@ -394,6 +405,17 @@ url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3
 sha256 = "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb"
 
 [[packages]]
+name = "ruff"
+version = "0.17.8"
+
+[[packages.wheels]]
+name = "ruff-0.17.8-py3-none-macosx_11_0_arm64.whl"
+url = "https://files.pythonhosted.org/packages/fa/f0/e498d2182839a4dbc3559c74d4b962500bb6475382ae0e9a7c716b2aa689/ruff-0.17.8-py3-none-macosx_11_0_arm64.whl"
+
+[packages.wheels.hashes]
+sha256 = "c868910abb6414d441e2fd2107c26ab535f54989c9801db3779b15a4a35f92df"
+
+[[packages]]
 name = "sortedcontainers"
 version = "2.4.0"
 
@@ -403,6 +425,17 @@ url = "https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3
 
 [packages.wheels.hashes]
 sha256 = "a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0"
+
+[[packages]]
+name = "stevedore"
+version = "5.10.0"
+
+[[packages.wheels]]
+name = "stevedore-5.10.0-py3-none-any.whl"
+url = "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl"
+
+[packages.wheels.hashes]
+sha256 = "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927"
 
 [[packages]]
 name = "tomli"

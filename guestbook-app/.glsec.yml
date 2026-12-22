@@ -1,4 +1,0 @@
-# glsec configuration for guestbook-app .gitlab-ci.yml
-# Enforces supply-chain security rules (including GL001 unpinned/mutable image tags)
-severity: medium
-exclude: []

@@ -3,8 +3,9 @@
 import importlib.util
 import json
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from defusedxml import ElementTree as DefusedET
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "pip_audit_to_reports.py"
 spec = importlib.util.spec_from_file_location("pip_audit_to_reports", SCRIPT_PATH)
@@ -34,7 +35,7 @@ def test_clean_pip_audit_report_emits_zero_failures(tmp_path: Path):
     rc = mod.convert_pip_audit_reports([("requirements.lock", sample)], junit_out, sarif_out)
 
     assert rc == 0
-    root = ET.parse(junit_out).getroot()
+    root = DefusedET.parse(junit_out).getroot()
     suite = root.find("testsuite")
     assert suite is not None
     assert suite.attrib["tests"] == "2"
@@ -76,7 +77,7 @@ def test_vulnerable_pip_audit_report_emits_junit_failures_and_sarif_errors(tmp_p
     rc = mod.convert_pip_audit_reports([("requirements-dev.lock", sample)], junit_out, sarif_out)
 
     assert rc == 1
-    root = ET.parse(junit_out).getroot()
+    root = DefusedET.parse(junit_out).getroot()
     suite = root.find("testsuite")
     assert suite is not None
     assert suite.attrib["failures"] == "1"

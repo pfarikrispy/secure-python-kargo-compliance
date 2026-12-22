@@ -484,6 +484,67 @@ kargo-promotion-config/
 
 ---
 
+## Iteration 20 — Toolset Consolidation Stage 2: Offline 2-Opinion Python SAST & CI Pipeline Compliance (`v3.7.0`)
+
+**Goal:** Eliminate two unofficial community `:latest` fallback container images (`docker.io/wollomatic/opengrep:latest` and `ghcr.io/glsec/glsec:latest`) plus the dead `gitlab-compliance` shell block, upgrade Python SAST from 1 to **2 independent hash-locked offline engines** (`bandit==1.9.4` + `ruff==0.17.8` on `cgr.dev/chainguard/python:latest-dev`), remediate real `B104`/`S104` and `B314`/`S314` findings immediately, and preserve **2 independent `.gitlab-ci.yml` compliance opinions** (`Checkov gitlab_ci` + expanded stdlib `ci:pipeline-compliance`).
+
+### `guestbook-app/` (`v3.7.0`)
+```text
+guestbook-app/
+├── .dockerignore                        [M]
+├── .gitlab/
+│   └── CODEOWNERS                       [M]
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [D]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── evolution.md                         [M]
+├── pylock.dev.toml                      [M]
+├── pyproject.toml                       [M]
+├── requirements-dev.lock                [M]
+├── app/
+│   └── main.py                          [M]
+├── charts/
+│   └── guestbook/
+│       └── Chart.yaml                   [M]
+├── compliance/
+│   ├── gitlab-ci.feature                [D]
+│   └── trusted-registries.yaml          [M]
+├── scripts/
+│   ├── bandit_to_reports.py             [A]
+│   ├── check_dockerfile_digests.py      [M]
+│   ├── check_trusted_registries.py      [M]
+│   ├── generate_cbom_and_audit.py       [M]
+│   ├── junit_to_sarif.py                [M]
+│   └── pip_audit_to_reports.py          [M]
+└── tests/
+    ├── test_bandit_reports.py           [A]
+    ├── test_ci_compliance.py            [A]
+    └── test_pip_audit_reports.py        [M]
+```
+
+### Companion `kargo-promotion-config/` (`v3.7.0`)
+```text
+kargo-promotion-config/
+├── .gitlab/
+│   └── CODEOWNERS                       [M]
+├── .gitlab-ci.yml                       [M]
+├── .glsec.yml                           [D]
+├── CHANGELOG.md                         [M]
+├── README.md                            [M]
+├── requirements-dev.lock                [A]
+├── compliance/
+│   ├── gitlab-ci.feature                [D]
+│   └── trusted-registries.yaml          [M]
+└── scripts/
+    ├── bandit_to_reports.py             [A]
+    ├── check_trusted_registries.py      [M]
+    ├── generate_cbom_and_audit.py       [M]
+    └── junit_to_sarif.py                [D]
+```
+
+---
+
 ## Summary Timeline
 
 | Iteration | Tag / Commit (`guestbook-app`) | Milestone | Key New Capabilities |
@@ -506,4 +567,5 @@ kargo-promotion-config/
 | 16 | `v3.3.0` (`81f0f86`) | Gunicorn 27.0.1 Major Security Upgrade | `gunicorn==27.0.1` (RFC 9110/9112 smuggling/DoS fixes + graceful SIGTERM), regenerated lockfiles (9 runtime packages) |
 | 17 | `v3.4.0` (`ebd2aab`) | PQC Readiness & P-384 Hardening | `ProxyFix` Secure CSRF cookies + HSTS preload, `cert-manager` ECDSA P-384 `Certificate`, PQC TLS 1.3 `X25519MLKEM768` ConfigMap & `compliance/pqc-policy.md` |
 | 18 | `v3.5.0` (`08e4617`) | Crypto Audit & CycloneDX 1.6 CBOM | Non-blocking `security:crypto-cbom` CI job (`allow_failure: true`), `scripts/generate_cbom_and_audit.py`, baseline `compliance/cbom.cdx.json`, `tests/test_crypto_cbom.py` |
-| 19 | `v3.6.0` | Toolset Consolidation Stage 1 (2-Opinion Defense-in-Depth) | Dropped Hadolint (`Checkov` + `Trivy misconfig`), offline `trivy sbom` on verified SPDX DSSE attestations, hash-locked `pip-audit==2.10.1` (2nd Python SCA DB), `Trivy secret` + `Gitleaks`, static CI `inherit: variables: false` |
+| 19 | `v3.6.0` (`f198dd9`) | Toolset Consolidation Stage 1 (2-Opinion Defense-in-Depth) | Dropped Hadolint (`Checkov` + `Trivy misconfig`), offline `trivy sbom` on verified SPDX DSSE attestations, hash-locked `pip-audit==2.10.1` (2nd Python SCA DB), `Trivy secret` + `Gitleaks`, static CI `inherit: variables: false` |
+| 20 | `v3.7.0` | Toolset Consolidation Stage 2 (SAST & CI Compliance) | Dropped `wollomatic/opengrep`, `ghcr.io/glsec`, and dead `gitlab-compliance`; added hash-locked `bandit==1.9.4` + `ruff==0.17.8` (2-opinion offline Python SAST), remediated `B104`/`S104` & `B314`/`S314`, upgraded `ci:pipeline-compliance` (`CI-PIN-001`, `CI-ISOLATE-001`, `CI-SCRIPT-001/002`) |
