@@ -2,7 +2,7 @@
 
 This workspace contains two Git repositories demonstrating how **Akuity Kargo** controls the promotion lifecycle of a Python 3.13 Guestbook application on **GitLab**, using **folder-based environment separation** (`envs/dev`, `envs/staging`, `envs/prod` on `main`).
 
-The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.6.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, Python SCA, secret detection, SAST, upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI policy compliance.
+The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.7.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution.
 
 ## Repositories
 
@@ -23,7 +23,7 @@ The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v3.6.0 to GitLab)"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v3.7.0 to GitLab)"])
 
     subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
         DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
@@ -33,10 +33,11 @@ flowchart TD
     subgraph CI_SEC["2. Two-Opinion Security & Upstream Verification Stage (Isolated Vars, JUnit + SARIF)"]
         UPCOS["verify:base-images\nCosign verify Chainguard FROM\n+ extract verified amd64 SPDX DSSE SBOM"]
         UPSBOM["scan:base-image-sbom\nOffline trivy sbom CVE scan\non verified SPDX DSSE attestations"]
-        CHKV["iac:checkov (IaC/Dockerfile #1)\nDockerfile, Helm, Ansible, CI (0 skips)"]
+        CHKV["iac:checkov (IaC/Dockerfile #1 + CI #1)\nDockerfile, Helm, Ansible, GitLab CI (0 skips)"]
         TRIVYFS["security:trivy-fs\nIaC/Dockerfile #2 + Secrets #2\n+ Python SCA #1 + OSS Licenses"]
         PIPAUD["sca:pip-audit (Python SCA #2)\nHash-locked pip-audit vs PyPA DB"]
-        OGREP["sast:opengrep\nOSS SAST (Python & YAML)"]
+        BANDIT["sast:bandit (Python SAST #1)\nHash-locked PyCQA AST scanner"]
+        RUFF["sast:ruff (Python SAST #2)\nHash-locked Ruff (S, B, F, E9)"]
         GLEAK["secrets:gitleaks (Secrets #1)\nFull Git history secret scan"]
         CBOM["security:crypto-cbom (allow_failure)\nCrypto audit + CycloneDX 1.6 CBOM"]
     end
@@ -51,8 +52,7 @@ flowchart TD
     end
 
     subgraph CI_COMP["5. CI Compliance & SLSA Generation Stage (Isolated Vars)"]
-        GLSEC["ci:glsec\nStatic security scan of .gitlab-ci.yml"]
-        TREG["ci:gitlab-compliance\nTrusted-registry policy (dhi.io / cgr.dev)\n+ generate SLSA v1.0 Provenance predicate\n(slsa-provenance.json + Runner metadata)"]
+        TREG["ci:pipeline-compliance (CI #2)\nTrusted registries + @sha256 pins +\ninherit:variables:false + safe scripts\n+ SLSA v1.0 Provenance predicate"]
     end
 
     subgraph CI_REL["6. Release, Signing & Attestation Stage (GitLab OIDC -> Sigstore/Rekor)"]
@@ -80,17 +80,16 @@ flowchart TD
     end
 
     DEV --> DFDIG & HLINT
-    DEV --> UPCOS & CHKV & TRIVYFS & PIPAUD & OGREP & GLEAK & CBOM
+    DEV --> UPCOS & CHKV & TRIVYFS & PIPAUD & BANDIT & RUFF & GLEAK & CBOM
     DEV --> PYT
 
     UPCOS --> UPSBOM
-    UPSBOM & PIPAUD & PYT --> KAN
+    UPSBOM & BANDIT & RUFF & PIPAUD & PYT --> KAN
     KAN --> TRIVY
 
-    DEV --> GLSEC & TREG
-    TRIVY --> CRANE
-    GLSEC & TREG --> CRANE
-    HLINT & GLSEC & TREG --> HOCI
+    DEV --> TREG
+    TRIVY & CHKV & TREG --> CRANE
+    HLINT & CHKV & TRIVYFS & TREG --> HOCI
 
     CRANE & HOCI & TRIVY & TREG --> COSIGN
 
@@ -108,7 +107,7 @@ flowchart TD
 ## Hardened Image, Two-Scanner Defense-in-Depth & CI Isolation Policy
 
 - **Hardened Registries First**: Both repositories prioritize free hardened container images from **Docker Hardened Images (`dhi.io`)** and **Chainguard (`cgr.dev/chainguard/*`)**, falling back to `docker.io` / `ghcr.io` / `gcr.io` only where no public free hardened equivalent exists. All CI job images are pinned to verified `@sha256:...` digests (managed by Renovate), and every fallback is documented in `compliance/trusted-registries.yaml` and automatically reported in CI artifacts.
-- **Two Independent Opinions per Security Domain**: Rather than trusting a single scanner monoculture, critical domains pair two independent engines/databases (`Checkov` + `Trivy misconfig` for Dockerfile/IaC, `Trivy` + hash-locked `pip-audit` for Python SCA, `Gitleaks` + `Trivy secret` for secrets).
+- **Two Independent Opinions per Security Domain**: Rather than trusting a single scanner monoculture, critical domains pair two independent engines/databases (`Checkov` + `Trivy misconfig` for Dockerfile/IaC, `Bandit` + `Ruff` for offline Python SAST, `Trivy` + hash-locked `pip-audit` for Python SCA, `Gitleaks` + `Trivy secret` for secrets, and `Checkov gitlab_ci` + stdlib `ci:pipeline-compliance` for `.gitlab-ci.yml`).
 - **Static CI Variable Isolation**: All static read-only lint, security, test, and compliance jobs enforce `inherit: { variables: false }` with minimal explicit non-secret variables so third-party scanner images do not inherit global deployment pipeline variables.
 
 ## Security, Linting & Compliance Matrix (JUnit + SARIF)
@@ -120,15 +119,15 @@ All CI checks publish results as GitLab CI artifacts (`when: always`) in **both 
 | **Dockerfile Digest Check** | Enforces `@sha256:` pinning on all `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` `FROM` lines | Yes | — | JUnit + SARIF |
 | **Helm Lint / Template** | Chart syntax & rendering across `envs/{dev,staging,prod}` | Yes | — | CLI |
 | **Kustomize Build** | Kargo manifest validation (`cgr.dev/chainguard/kubectl`) | — | Yes | CLI |
-| **Checkov (IaC/Dockerfile #1)** | IaC & Dockerfile security (0 skips; includes `CKV_K8S_43` digest pinning & `gitlab_ci`) | Yes | Yes | JUnit + SARIF |
+| **Checkov (IaC/Dockerfile #1 + CI #1)** | IaC, Dockerfile & `.gitlab-ci.yml` security (0 skips; includes `CKV_K8S_43` digest pinning & `gitlab_ci`) | Yes | Yes | JUnit + SARIF |
 | **Trivy FS (IaC/Dockerfile #2 + Secrets #2 + SCA #1 + Licenses)** | Multi-scanner check (`vuln,misconfig,secret,license` in app; `misconfig,secret` in Kargo) | Yes | Yes | JUnit + SARIF |
 | **`pip-audit` (Python SCA #2)** | Hash-validating Python SCA against PyPA Advisory DB (`requirements*.lock`) | Yes | — | JUnit + SARIF |
-| **OpenGrep** | OSS SAST (Python, YAML, CI) | Yes | Yes | JUnit + SARIF |
+| **Bandit (Python SAST #1)** | Hash-locked PyCQA Python AST security scanner (`app/`, `scripts/`) | Yes | Yes | JUnit + SARIF |
+| **Ruff (Python SAST #2)** | Hash-locked Rust Python security/bug linter (`S`, `B`, `F`, `E9` rules) | Yes | Yes | JUnit + SARIF |
 | **Gitleaks (Secrets #1)** | Full Git history secret scanning (`GIT_DEPTH: 0`) | Yes | Yes | JUnit + SARIF |
-| **Pytest** | Python 3.13 unit tests (headers, CSRF, rate limits, digest/SLSA/CBOM/pip-audit scripts) | Yes | — | JUnit + SARIF |
+| **Pytest** | Python 3.13 unit tests (headers, CSRF, rate limits, digest/SLSA/CBOM/pip-audit/Bandit/CI-compliance scripts) | Yes | — | JUnit + SARIF |
 | **Trivy Image + CycloneDX** | Built container image CVE + embedded secret scan (`HIGH,CRITICAL`) + CycloneDX SBOM | Yes | — | JUnit + SARIF + CDX |
-| **glsec** | Static security linter for `.gitlab-ci.yml` | Yes | Yes | JUnit + SARIF |
-| **Trusted-Registry Compliance** | `dhi.io`/`cgr.dev` registry policy + fallback tracking | Yes | Yes | JUnit + SARIF |
+| **CI Pipeline & Registry Compliance (CI #2)** | `dhi.io`/`cgr.dev` registry trust, CI `@sha256:` pinning, fallback `inherit: variables: false`, safe `script:` rules | Yes | Yes | JUnit + SARIF |
 | **Upstream Base-Image Verification** | Cosign signature + verified platform SPDX DSSE attestation + offline `trivy sbom` CVE scan | Yes | — | JUnit + SARIF + SPDX |
 | **Crypto Audit & CBOM (`allow_failure`)** | Weak TLS/key/cipher/hash audit + CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`) | Yes | Yes | JUnit + SARIF + CBOM |
 | **Cosign + SLSA v1.0 + Kyverno** | Keyless OIDC signing (image, SBOM blob, OCI Helm chart), SLSA v1.0 & CycloneDX attestations, pre-deploy + Kyverno admission enforcement | Yes | — | Sigstore / Rekor / SLSA |
@@ -182,12 +181,12 @@ Organized by functional group and sorted alphabetically within each group:
 ### Linting, Security Scanning & Compliance
 | Tool / Application | Purpose |
 | :--- | :--- |
-| **Checkov** | Primary IaC & Dockerfile security and compliance scanner covering `Dockerfile`, Helm charts, Ansible, Kubernetes/Kargo manifests, and `.gitlab-ci.yml` (0 skips; outputs JUnit + SARIF). |
-| **`gitlab-compliance`** | BDD/Gherkin policy specification (`compliance/gitlab-ci.feature`) accompanying `scripts/check_trusted_registries.py` and `scripts/check_dockerfile_digests.py` *(scheduled for Stage 2 cleanup)*. |
+| **Bandit** | Hash-locked PyCQA Python AST SAST engine (`1.9.4`) running offline on Chainguard Python (`sast:bandit`) as Python SAST Opinion #1 (`scripts/bandit_to_reports.py` → JUnit + SARIF). |
+| **Checkov** | Primary IaC, Dockerfile & `.gitlab-ci.yml` security scanner covering `Dockerfile`, Helm charts, Ansible, Kubernetes/Kargo manifests, and GitLab CI (`gitlab_ci`, 0 skips; outputs JUnit + SARIF). |
+| **CI Pipeline Compliance (`check_trusted_registries.py`)** | Stdlib-only `.gitlab-ci.yml` & Dockerfile supply-chain compliance engine (`ci:pipeline-compliance`, CI Opinion #2 alongside Checkov `gitlab_ci`) enforcing trusted registries, `@sha256:` CI pinning, fallback `inherit: variables: false`, and safe `script:` rules (`no curl\|sh`, `--require-hashes` on `pip install`; outputs JUnit + SARIF). |
 | **Gitleaks** | Full-history Git secret scanner (`GIT_DEPTH: 0`) inspecting commit history for leaked tokens or credentials (outputs JUnit + SARIF). |
-| **`glsec`** | Static security linter tailored to `.gitlab-ci.yml` supply-chain and script-injection risks (outputs JUnit + SARIF). |
-| **OpenGrep** | Open-source SAST engine scanning Python application code, YAML manifests, and CI definitions for security flaws (outputs JUnit + SARIF). |
 | **`pip-audit`** | Hash-locked PyPA Python dependency vulnerability auditor (`2.10.1`, `--require-hashes --disable-pip --vulnerability-service pypi`) running on Chainguard Python as the 2nd independent Python SCA opinion alongside Trivy (`scripts/pip_audit_to_reports.py` → JUnit + SARIF). |
+| **Ruff** | Hash-locked Rust Python security & bug linter (`0.17.8`, `S`/`B`/`F`/`E9` rules) running offline on Chainguard Python (`sast:ruff`) as Python SAST Opinion #2 with native JUnit + SARIF output. |
 | **Trivy** | Multi-scanner engine used for 2nd-opinion Dockerfile/Kubernetes/Helm misconfiguration scanning, working-tree & container-layer secret detection, Python lockfile SCA + OSS license checks (`trivy fs`), offline verified SPDX base-image attestation scanning (`trivy sbom`), built image CVE gating (`HIGH,CRITICAL`), and CycloneDX SBOM generation (outputs JUnit + SARIF + CycloneDX). |
 
 ### Supply-Chain Integrity, Signing, Cryptography & Admission Control
