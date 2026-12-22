@@ -2,7 +2,7 @@
 
 This workspace contains two Git repositories demonstrating how **Akuity Kargo** controls the promotion lifecycle of a Python 3.13 Guestbook application on **GitLab**, using **folder-based environment separation** (`envs/dev`, `envs/staging`, `envs/prod` on `main`).
 
-The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.7.1`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution (with **28 of 30** container image references running on hardened `cgr.dev` / `dhi.io` images).
+The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.8.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, atomic sign-then-tag keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution (with **27 of 29** container image references running on hardened `cgr.dev` / `dhi.io` images).
 
 ## Repositories
 
@@ -23,7 +23,7 @@ The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v3.7.1 to GitLab)"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v3.8.0 to GitLab)"])
 
     subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
         DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
@@ -56,9 +56,8 @@ flowchart TD
     end
 
     subgraph CI_REL["6. Release, Signing & Attestation Stage (GitLab OIDC -> Sigstore/Rekor)"]
-        CRANE["release:publish-semver-tag\ncrane tag :$CI_COMMIT_TAG\n(gates Kargo Warehouse visibility)"]
         HOCI["release:publish-helm-oci\nhelm package & push OCI chart\noci://registry/charts/guestbook"]
-        COSIGN["release:sign-and-attest (Cosign Keyless)\n- Sign Container Image\n- Sign SBOM Blob (sigstore bundle)\n- Attest CycloneDX SBOM on Image\n- Attest SLSA v1.0 Provenance on Image\n- Sign OCI Helm Chart\n- Attest SLSA v1.0 Provenance on Chart"]
+        COSIGN["release:sign-and-attest (Cosign Keyless, Sign-Then-Tag)\n- Extract digest from BuildKit build-metadata.json\n- Attest CycloneDX SBOM & SLSA v1.0 + Sign Image by digest\n- Sign SBOM Blob (sigstore bundle)\n- Attest SLSA v1.0 & Sign OCI Helm Chart\n- cosign copy @digest -> :$CI_COMMIT_TAG (gates Kargo Warehouse)"]
     end
 
     subgraph KARGO["7. Akuity Kargo Promotion Lifecycle (Folder-Based Envs on main)"]
@@ -88,10 +87,9 @@ flowchart TD
     KAN --> TRIVY
 
     DEV --> TREG
-    TRIVY & CHKV & TREG --> CRANE
     HLINT & CHKV & TRIVYFS & TREG --> HOCI
 
-    CRANE & HOCI & TRIVY & TREG --> COSIGN
+    HOCI & TRIVY & CHKV & TRIVYFS & TREG --> COSIGN
 
     COSIGN --> WH
     WH --> KDEV
@@ -150,8 +148,7 @@ Organized by functional group and sorted alphabetically within each group:
 | Tool / Application | Purpose |
 | :--- | :--- |
 | **BuildKit** (`dhi.io/buildkit`) | Daemonless, rootless OCI container image builder (`dhi.io/buildkit:0.35.2-debian13-dev`, `buildctl-daemonless.sh`) used inside GitLab CI (`build:distroless-image`) with registry build caching and `--metadata-file` digest export. |
-| **Chainguard Images** (`cgr.dev`) | Public, hardened, zero-CVE, non-root (`UID 65532`) base and CI tooling images (`python`, `helm`, `kubectl`, `crane`, `cosign`), signed keyless via Sigstore. |
-| **Crane** | OCI registry utility used to resolve immutable `@sha256:` image digests and promote verified candidate SHA images to SemVer release tags (`release:publish-semver-tag`). |
+| **Chainguard Images** (`cgr.dev`) | Public, hardened, zero-CVE, non-root (`UID 65532`) base and CI tooling images (`python`, `helm`, `kubectl`, `cosign`), signed keyless via Sigstore. |
 | **Docker / BuildKit** | Local container build and runtime engine for building and testing the multi-stage `Dockerfile`. |
 | **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (SLSA L3 provenance, SBOM, VEX) powering `dhi.io/buildkit`, `dhi.io/trivy`, and `dhi.io/gitleaks` across CI (requires `DOCKER_AUTH_CONFIG` on GitLab Runners). |
 | **GitLab Container Registry** | Hosts candidate SHA images, buildcache layers, promoted SemVer container images, OCI Helm charts, and Cosign signatures/attestations. |
@@ -192,7 +189,7 @@ Organized by functional group and sorted alphabetically within each group:
 ### Supply-Chain Integrity, Signing, Cryptography & Admission Control
 | Tool / Application | Purpose |
 | :--- | :--- |
-| **Cosign** (Sigstore) | Verifies upstream Chainguard base-image signatures and platform SPDX SBOM attestations, keyless-signs our container image, SBOM blob, and OCI Helm chart, attaches SBOM/SLSA attestations, and runs `verify:pre-deploy` checks. |
+| **Cosign** (Sigstore) | Verifies upstream Chainguard base-image signatures and platform SPDX SBOM attestations, keyless-signs & attests our container image by immutable BuildKit digest (`build-metadata.json`), signs the SBOM blob and OCI Helm chart, publishes the SemVer tag via `cosign copy` only after signing succeeds, and runs `verify:pre-deploy` checks. |
 | **CycloneDX (SBOM & CBOM)** | Standard inventory format used both for our signed container SBOM (`sbom.cdx.json`) and our CycloneDX 1.6 Cryptographic Bill of Materials (`compliance/cbom.cdx.json` via `scripts/generate_cbom_and_audit.py`). |
 | **Fulcio & Rekor** (Sigstore) | Short-lived OIDC certificate authority (Fulcio) and immutable transparency log (Rekor) enabling keyless Cosign signing and verification without long-lived private keys. |
 | **Kyverno** | Kubernetes admission controller (`compliance/kyverno-verify-images.yaml`) enforcing Cosign signatures, CycloneDX SBOMs, and SLSA v1.0 Provenance before admitting `guestbook` pods. |
