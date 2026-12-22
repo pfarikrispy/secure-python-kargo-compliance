@@ -590,31 +590,10 @@ ci:pipeline-compliance:
         - "${REPORTS_DIR}/trusted-registries-junit.xml"
 
 # ==============================================================================
-# Stage: release (publish SemVer image + OCI Helm chart, Cosign sign & SLSA/SBOM attest)
+# Stage: release (publish OCI Helm chart, Cosign sign & SLSA/SBOM attest by digest, then tag SemVer)
 # ==============================================================================
 
-# 12. Promote verified SHA image to SemVer tag so Kargo Warehouse can create Freight
-release:publish-semver-tag:
-  stage: release
-  image:
-    name: cgr.dev/chainguard/crane:latest-dev@sha256:18c91be2a0dd9d75aa0c436de5f6cd65eb19da4a18a2a89d5037dd58fd8f668d
-    entrypoint: [""]
-  needs:
-    - job: build:distroless-image
-    - job: scan:container-cve
-    - job: iac:checkov
-    - job: ci:pipeline-compliance
-  script:
-    - crane auth login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
-    - crane tag "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}" "${CI_COMMIT_TAG}"
-    - crane digest "${IMAGE_REPO}:${CI_COMMIT_TAG}" > image.digest
-  artifacts:
-    paths:
-      - image.digest
-  rules:
-    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
-
-# 13. Package and push Helm chart as an OCI artifact to GitLab Container Registry
+# 12. Package and push Helm chart as an OCI artifact to GitLab Container Registry
 release:publish-helm-oci:
   stage: release
   image:
@@ -637,37 +616,47 @@ release:publish-helm-oci:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
 
-# 14. Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for image, SBOM, and Helm chart
+# 13. Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation by digest, then publish SemVer tag
+#     Signing the immutable BuildKit digest FIRST ensures Kargo Warehouse never observes an unsigned SemVer tag.
 release:sign-and-attest:
   stage: release
   image:
     name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
     entrypoint: [""]
   needs:
-    - job: release:publish-semver-tag
-      artifacts: true
-    - job: release:publish-helm-oci
+    - job: build:distroless-image
       artifacts: true
     - job: scan:container-cve
       artifacts: true
+    - job: iac:checkov
+    - job: security:trivy-fs
     - job: ci:pipeline-compliance
+      artifacts: true
+    - job: release:publish-helm-oci
       artifacts: true
   id_tokens:
     SIGSTORE_ID_TOKEN:
       aud: sigstore
   script:
-    - cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
-    - IMAGE_DIGEST="$(cat image.digest)"
-    - CHART_DIGEST="$(cat chart.digest)"
-    # 1. Sign container image + attest CycloneDX SBOM + attest SLSA v1.0 Provenance
-    - cosign attest --yes --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
-    - cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
-    - cosign sign --yes "${IMAGE_REPO}@${IMAGE_DIGEST}"
-    # 2. Sign the CycloneDX SBOM file itself as a downloadable Sigstore bundle
-    - cosign sign-blob --yes --bundle "${REPORTS_DIR}/sbom.cdx.json.sigstore.json" "${REPORTS_DIR}/sbom.cdx.json"
-    # 3. Sign OCI Helm chart + attest SLSA v1.0 Provenance
-    - cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
-    - cosign sign --yes "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+    - |
+      IMAGE_DIGEST="$(sed -n 's/.*"containerimage\.digest"[[:space:]]*:[[:space:]]*"\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "${REPORTS_DIR}/build-metadata.json" | head -n 1)"
+      if [ -z "${IMAGE_DIGEST}" ]; then
+        echo "Failed to extract containerimage.digest from ${REPORTS_DIR}/build-metadata.json" >&2
+        exit 1
+      fi
+      CHART_DIGEST="$(cat chart.digest)"
+      cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+      # 1. Attest CycloneDX SBOM + SLSA v1.0 Provenance & sign container image by immutable digest FIRST
+      cosign attest --yes --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+      cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+      cosign sign --yes "${IMAGE_REPO}@${IMAGE_DIGEST}"
+      # 2. Sign the CycloneDX SBOM file itself as a downloadable Sigstore bundle
+      cosign sign-blob --yes --bundle "${REPORTS_DIR}/sbom.cdx.json.sigstore.json" "${REPORTS_DIR}/sbom.cdx.json"
+      # 3. Attest SLSA v1.0 Provenance & sign OCI Helm chart
+      cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+      cosign sign --yes "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+      # 4. Publish SemVer tag ONLY after all signatures & attestations are attached (gates Kargo Warehouse)
+      cosign copy "${IMAGE_REPO}@${IMAGE_DIGEST}" "${IMAGE_REPO}:${CI_COMMIT_TAG}"
   artifacts:
     when: always
     expire_in: 30 days

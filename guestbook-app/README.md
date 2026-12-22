@@ -48,9 +48,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v3.7.1 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v3.8.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v3.7.1
+  registry.gitlab.com/example-group/guestbook-app:v3.8.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -92,9 +92,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `package` | `build:distroless-image` | `dhi.io/buildkit:0.35.2-debian13-dev@sha256:...` | Rootless `buildctl-daemonless.sh` build & push of candidate `:$CI_COMMIT_SHORT_SHA` image + registry buildcache + `build-metadata.json` |
 | `container-scan` | `scan:container-cve` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image for `HIGH,CRITICAL` CVEs and embedded secrets (`--scanners vuln,secret`) → `trivy.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, safe `script:` rules (`scripts/check_trusted_registries.py`) + SLSA v1.0 predicate (`scripts/generate_slsa_provenance.py`) → `trusted-registries.{sarif,-junit.xml}`, `slsa-provenance.json` |
-| `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev@sha256:...` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
 | `release` | `release:publish-helm-oci` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Packages & pushes Helm chart as OCI artifact (`oci://<registry>/charts/guestbook`) |
-| `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for container image, signed SBOM blob (`sbom.cdx.json.sigstore.json`), and OCI Helm chart |
+| `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Extracts digest from BuildKit `build-metadata.json`, keyless-signs & attests container image (SLSA v1.0 + CycloneDX SBOM), signs SBOM blob & OCI Helm chart, then publishes `:$CI_COMMIT_TAG` via `cosign copy` (closing the unsigned-tag race window for Kargo) |
 | `deploy` | `verify:pre-deploy` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies container image & OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before deploy |
 | `deploy` | `deploy:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Deploys verified OCI Helm chart (`helm upgrade --install --atomic`) triggered by Kargo |
 

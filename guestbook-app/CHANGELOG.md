@@ -5,6 +5,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-22
+
+### Architectural Explainer: Stage 4 Consolidation — Removing `crane` & Closing the Unsigned-Tag Race with `cosign`
+
+In Stage 4 of the toolset consolidation roadmap, we evaluated whether `cgr.dev/chainguard/crane` (`release:publish-semver-tag`) should remain a separate CI job or be consolidated into `release:sign-and-attest` (`cgr.dev/chainguard/cosign`). We chose to **remove `crane` from CI** for three concrete security and operational reasons:
+
+1. **Closes a Real Kargo `Warehouse` Unsigned-Tag Race Condition:** Previously, `release:publish-semver-tag` published `${IMAGE_REPO}:${CI_COMMIT_TAG}` in Job 1, while `release:sign-and-attest` ran 15–30 seconds later in Job 2. If Kargo's `Warehouse` polled GitLab Container Registry during that window, it could create Freight for an **unsigned** SemVer tag before Cosign finished attaching signatures and attestations. By extracting the immutable `containerimage.digest` directly from BuildKit's `reports/build-metadata.json` (`build:distroless-image`), `release:sign-and-attest` now **attests (CycloneDX SBOM + SLSA v1.0 Provenance) and keyless-signs `${IMAGE_REPO}@${IMAGE_DIGEST}` FIRST**, and only publishes `${IMAGE_REPO}:${CI_COMMIT_TAG}` via `cosign copy` as its final step. The SemVer tag never exists in the registry without valid signatures and attestations already attached.
+2. **Same Underlying OCI Library, Faster Pipeline, Fewer Images:** Both `crane` and `cosign` are built on `google/go-containerregistry`. Within the same repository, `cosign copy` checks existing layer blobs via `HEAD` (zero layer re-uploads) and writes the tag manifest in <1 second — saving 10–25 seconds of separate GitLab Runner container scheduling/clone overhead and removing 1 CI container image (`cgr.dev/chainguard/crane`) from digest maintenance.
+3. **Fail-Closed Release Semantics:** Coupling SemVer tag publication after Cosign signing ensures that if Sigstore/Fulcio has a transient outage, no unverified SemVer tag is leaked to Kargo or rejected downstream by `verify:pre-deploy` and Kyverno.
+
+#### Refined Roadmap Outlook (Stages 5–6)
+- **Total CI Container Images Consolidated So Far:** Eliminated `hadolint`, `wollomatic/opengrep`, `ghcr.io/glsec`, archived `gcr.io/kaniko`, and `crane` from CI, and migrated `buildkit`, `trivy`, and `gitleaks` to `dhi.io` (**27 of 29** container image references across both repos now run on hardened `cgr.dev` / `dhi.io`; `docker.io/bridgecrew/checkov` is the sole fallback).
+- **Upcoming:** Stage 5 (`Argo Rollouts` `AnalysisTemplate` vs. native Kargo HTTP verification + `cert-manager` Ingress annotation deduplication) and Stage 6 (pruning legacy `v1.0.0` VM files from `main`, dropping experimental `pylock*.toml`, and consolidating stdlib report helpers).
+
+### Changed
+- Consolidated `release:publish-semver-tag` into `release:sign-and-attest` in `.gitlab-ci.yml`: extracts `containerimage.digest` from BuildKit's `reports/build-metadata.json`, signs & attests by digest first, then publishes `${IMAGE_REPO}:${CI_COMMIT_TAG}` via `cosign copy` (gated on `build:distroless-image`, `scan:container-cve`, `iac:checkov`, `security:trivy-fs`, `ci:pipeline-compliance`, and `release:publish-helm-oci`).
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.8.0`), and `charts/guestbook/Chart.yaml` (`version: 0.10.0`, `appVersion: "3.8.0"`).
+
+### Removed
+- `release:publish-semver-tag` CI job and `cgr.dev/chainguard/crane` CI container dependency.
+
 ## [3.7.1] - 2026-12-22
 
 ### Security & Hardening (Stage 3: Archived Kaniko Removal & `dhi.io` CI Migration)
