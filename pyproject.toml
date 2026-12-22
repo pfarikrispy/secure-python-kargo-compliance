@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "guestbook-app"
-version = "3.7.0"
+version = "3.7.1"
 description = "Python Guestbook app deployed to cloud VMs and promoted via Akuity Kargo"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

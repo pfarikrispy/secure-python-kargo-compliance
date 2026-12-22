@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-22
+
+### Security & Hardening (Stage 3: Archived Kaniko Removal & `dhi.io` CI Migration)
+- **Replaced archived `gcr.io/kaniko-project/executor:v1.23.2-debug`** (eliminating `gcr.io` completely) with digest-pinned Docker Hardened Images rootless BuildKit (`dhi.io/buildkit:0.35.2-debian13-dev@sha256:7c86ed58...`) using `buildctl-daemonless.sh`, `BUILDKITD_FLAGS="--oci-worker-no-process-sandbox"`, registry buildcache (`:buildcache`), `chmod 600 ~/.docker/config.json`, and `--metadata-file reports/build-metadata.json`.
+- **Migrated `trivy` and `gitleaks` from `docker.io` fallbacks to digest-pinned Docker Hardened Images (`dhi.io`)**:
+  - `dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d...` (`scan:base-image-sbom`, `security:trivy-fs`, `scan:container-cve`)
+  - `dhi.io/gitleaks:8.30.1-debian13-dev@sha256:05f7e23e...` (`secrets:gitleaks`)
+- **Hardened Image Ratio:** `guestbook-app` now runs **21 of 22** container image references on hardened `cgr.dev` / `dhi.io` images, leaving `docker.io/bridgecrew/checkov:3.4.15` as the sole documented fallback (`compliance/trusted-registries.yaml`; `dhi.io/checkov` returns `404 Not Found`). Note: GitLab Runners require `DOCKER_AUTH_CONFIG` with a read-only `dhi.io` Docker Hub PAT.
+
+### Changed
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.7.1`), and `charts/guestbook/Chart.yaml` (`version: 0.9.1`, `appVersion: "3.7.1"`).
+
 ## [3.7.0] - 2026-12-22
 
 ### Architectural Explainer: Stage 2 Consolidation — Replacing `glsec`, `gitlab-compliance`, and Unofficial `opengrep`
