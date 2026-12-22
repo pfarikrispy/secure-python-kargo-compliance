@@ -2,7 +2,7 @@
 
 This workspace contains two Git repositories demonstrating how **Akuity Kargo** controls the promotion lifecycle of a Python 3.13 Guestbook application on **GitLab**, using **folder-based environment separation** (`envs/dev`, `envs/staging`, `envs/prod` on `main`).
 
-The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.8.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, atomic sign-then-tag keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution (with **27 of 29** container image references running on hardened `cgr.dev` / `dhi.io` images).
+The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.9.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, atomic sign-then-tag keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, native Kargo HTTP verification (zero Argo Rollouts CRDs), Kyverno admission enforcement, and isolated CI execution (with **27 of 29** container image references running on hardened `cgr.dev` / `dhi.io` images).
 
 ## Repositories
 
@@ -17,13 +17,13 @@ The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC
    - `Project` + `ProjectConfig` (auto-promotion into `dev`).
    - `Warehouse` subscribing to both the **GitLab repo** (SemVer tags) and **GitLab Container Registry** (hardened Python 3.13 SemVer images).
    - Reusable `PromotionTask`s (`promote-helm-direct`, `promote-helm-via-mr`) with a tag-filtered **`verify-ci-passed`** GitLab Pipelines API gate (`sha` + `ref` + `status=success`), updating both `image.tag` and `image.digest` in `envs/<env>/values.yaml`, opening/waiting on **GitLab Merge Requests** (`provider: gitlab`), triggering GitLab CI Helm rollouts, and polling `/version`.
-   - `Stage` definitions (`dev` → `staging` → `prod`), HTTP `AnalysisTemplate` verifications, two-scanner IaC & secret CI checks (`Checkov` + `Trivy` + `Gitleaks`), CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`), commented-out `.gitlab/CODEOWNERS`, and `renovate.json`.
+   - `Stage` definitions (`dev` → `staging` → `prod`), native Kargo HTTP `/version`, `/healthz`, and `/api/entries` verification steps (zero Argo Rollouts CRDs), two-scanner IaC & secret CI checks (`Checkov` + `Trivy` + `Gitleaks`), CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`), commented-out `.gitlab/CODEOWNERS`, and `renovate.json`.
 
 ## End-to-End SDLC & Promotion Flow (Git → SLSA/Cosign → Kargo → Kubernetes)
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v3.8.0 to GitLab)"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v3.9.0 to GitLab)"])
 
     subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
         DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
@@ -75,7 +75,7 @@ flowchart TD
     subgraph K8S["9. Kubernetes Runtime & Kargo Verification"]
         KYV["Kyverno Admission Controller\nEnforces Cosign Signature\n+ CycloneDX SBOM + SLSA v1.0 Provenance"]
         POD["Hardened Guestbook Pod\nNon-root 65532, readOnlyRootFS, NetworkPolicy,\nPDB, topologySpread, P-384 TLS, create-before-destroy"]
-        VERIFY["Kargo AnalysisTemplate\nHTTP /healthz & /api/entries soak checks\n(certifies Freight for next Stage)"]
+        VERIFY["Kargo Native HTTP Verification\n/version + /healthz + /api/entries checks\ninside PromotionTask (zero Argo Rollouts CRDs)"]
     end
 
     DEV --> DFDIG & HLINT
@@ -166,14 +166,13 @@ Organized by functional group and sorted alphabetically within each group:
 ### Kubernetes, Helm & GitOps Promotion
 | Tool / Application | Purpose |
 | :--- | :--- |
-| **Akuity Kargo** | Controls the multi-stage promotion lifecycle (`Warehouse` → `Freight` → `dev` → `staging` → `prod`) using folder-based environments on `main`, `PromotionTask`s, GitLab MRs, and CI-status gates. |
-| **Argo Rollouts** (`AnalysisTemplate`) | Executes post-promotion HTTP verification checks (`vm-health-check`, `vm-smoke-test`, `vm-prod-verification`) against `/healthz` and `/api/entries` to certify Freight. |
-| **`cert-manager`** | Automates crypto-agile **ECDSA P-384** X.509 TLS certificate issuance and rotation (`templates/certificate.yaml`, `rotationPolicy: Always`). |
+| **Akuity Kargo** | Controls the multi-stage promotion lifecycle (`Warehouse` → `Freight` → `dev` → `staging` → `prod`) using folder-based environments on `main`, `PromotionTask`s, GitLab MRs, CI-status gates, and native HTTP `/version`, `/healthz`, and `/api/entries` verification steps. |
+| **`cert-manager`** | Automates crypto-agile **ECDSA P-384** X.509 TLS certificate issuance and rotation via explicit `templates/certificate.yaml` (`rotationPolicy: Always`, zero duplicate Ingress annotations). |
 | **Helm** | Packages, lints, renders, pushes (as signed OCI artifacts), and deploys `charts/guestbook/` with `helm upgrade --install --atomic` using `envs/<env>/values.yaml`. |
 | **Ingress Controller** (`ingress-nginx`) | Terminates TLS 1.3 (configured for hybrid PQC `X25519MLKEM768` via `compliance/ingress-nginx-pqc-configmap.yaml`), routes HTTPS traffic to the Guestbook `Service`, and serves as the sole allowed ingress source in the `NetworkPolicy`. |
 | **kubectl** | Kubernetes CLI used for cluster management and validating Kargo manifests (`kubectl kustomize` / `kubectl apply -k`). |
 | **Kubernetes** | Target container orchestration platform running hardened single-replica Guestbook workloads (`NetworkPolicy`, `PodDisruptionBudget`, `topologySpreadConstraints`, create-before-destroy rollouts). |
-| **Kustomize** | Bundles and validates all Akuity Kargo manifests (`Project`, `ProjectConfig`, `Warehouse`, `PromotionTask`, `Stage`, `AnalysisTemplate`) in `kargo-promotion-config/`. |
+| **Kustomize** | Bundles and validates all Akuity Kargo manifests (`Project`, `ProjectConfig`, `Warehouse`, `PromotionTask`, `Stage`) in `kargo-promotion-config/`. |
 
 ### Linting, Security Scanning & Compliance
 | Tool / Application | Purpose |
