@@ -2,7 +2,7 @@
 
 This workspace contains two Git repositories demonstrating how **Akuity Kargo** controls the promotion lifecycle of a Python 3.13 Guestbook application on **GitLab**, using **folder-based environment separation** (`envs/dev`, `envs/staging`, `envs/prod` on `main`).
 
-The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.7.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution.
+The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.7.1`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, Kyverno admission enforcement, and isolated CI execution (with **28 of 30** container image references running on hardened `cgr.dev` / `dhi.io` images).
 
 ## Repositories
 
@@ -23,7 +23,7 @@ The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v3.7.0 to GitLab)"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v3.7.1 to GitLab)"])
 
     subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
         DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
@@ -47,8 +47,8 @@ flowchart TD
     end
 
     subgraph CI_PKG["4. Package & Container Scan Stages"]
-        KAN["build:distroless-image\nKaniko rootless build\nPush candidate :$CI_COMMIT_SHORT_SHA"]
-        TRIVY["scan:container-cve\nTrivy HIGH/CRITICAL CVE + Secret gate\n+ generate CycloneDX SBOM (sbom.cdx.json)"]
+        KAN["build:distroless-image\nDHI BuildKit rootless (dhi.io/buildkit)\nPush candidate :$CI_COMMIT_SHORT_SHA + build-metadata.json"]
+        TRIVY["scan:container-cve\nDHI Trivy HIGH/CRITICAL CVE + Secret gate\n+ generate CycloneDX SBOM (sbom.cdx.json)"]
     end
 
     subgraph CI_COMP["5. CI Compliance & SLSA Generation Stage (Isolated Vars)"]
@@ -106,7 +106,7 @@ flowchart TD
 
 ## Hardened Image, Two-Scanner Defense-in-Depth & CI Isolation Policy
 
-- **Hardened Registries First**: Both repositories prioritize free hardened container images from **Docker Hardened Images (`dhi.io`)** and **Chainguard (`cgr.dev/chainguard/*`)**, falling back to `docker.io` / `ghcr.io` / `gcr.io` only where no public free hardened equivalent exists. All CI job images are pinned to verified `@sha256:...` digests (managed by Renovate), and every fallback is documented in `compliance/trusted-registries.yaml` and automatically reported in CI artifacts.
+- **Hardened Registries First**: Both repositories prioritize free hardened container images from **Docker Hardened Images (`dhi.io`)** and **Chainguard (`cgr.dev/chainguard/*`)**, falling back to `docker.io` only where no free hardened equivalent exists (`checkov` is the sole remaining fallback across both repos; `ghcr.io` and `gcr.io` are completely eliminated). All CI job images are pinned to live-verified `@sha256:...` digests (managed by Renovate), and every fallback is documented in `compliance/trusted-registries.yaml` and automatically reported in CI artifacts.
 - **Two Independent Opinions per Security Domain**: Rather than trusting a single scanner monoculture, critical domains pair two independent engines/databases (`Checkov` + `Trivy misconfig` for Dockerfile/IaC, `Bandit` + `Ruff` for offline Python SAST, `Trivy` + hash-locked `pip-audit` for Python SCA, `Gitleaks` + `Trivy secret` for secrets, and `Checkov gitlab_ci` + stdlib `ci:pipeline-compliance` for `.gitlab-ci.yml`).
 - **Static CI Variable Isolation**: All static read-only lint, security, test, and compliance jobs enforce `inherit: { variables: false }` with minimal explicit non-secret variables so third-party scanner images do not inherit global deployment pipeline variables.
 
@@ -149,12 +149,12 @@ Organized by functional group and sorted alphabetically within each group:
 ### Container Build, Hardening & Registry
 | Tool / Application | Purpose |
 | :--- | :--- |
+| **BuildKit** (`dhi.io/buildkit`) | Daemonless, rootless OCI container image builder (`dhi.io/buildkit:0.35.2-debian13-dev`, `buildctl-daemonless.sh`) used inside GitLab CI (`build:distroless-image`) with registry build caching and `--metadata-file` digest export. |
 | **Chainguard Images** (`cgr.dev`) | Public, hardened, zero-CVE, non-root (`UID 65532`) base and CI tooling images (`python`, `helm`, `kubectl`, `crane`, `cosign`), signed keyless via Sigstore. |
 | **Crane** | OCI registry utility used to resolve immutable `@sha256:` image digests and promote verified candidate SHA images to SemVer release tags (`release:publish-semver-tag`). |
 | **Docker / BuildKit** | Local container build and runtime engine for building and testing the multi-stage `Dockerfile`. |
-| **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (non-root, SLSA L3 provenance, SBOM, VEX) prioritized alongside `cgr.dev` in our trusted-registry policy. |
-| **GitLab Container Registry** | Hosts candidate SHA images, promoted SemVer container images, OCI Helm charts, and Cosign signatures/attestations. |
-| **Kaniko** | Daemonless, rootless container image builder used inside GitLab CI (`build:distroless-image`) without privileged Docker-in-Docker. |
+| **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (SLSA L3 provenance, SBOM, VEX) powering `dhi.io/buildkit`, `dhi.io/trivy`, and `dhi.io/gitleaks` across CI (requires `DOCKER_AUTH_CONFIG` on GitLab Runners). |
+| **GitLab Container Registry** | Hosts candidate SHA images, buildcache layers, promoted SemVer container images, OCI Helm charts, and Cosign signatures/attestations. |
 
 ### CI/CD, Source Control & Automation
 | Tool / Application | Purpose |
