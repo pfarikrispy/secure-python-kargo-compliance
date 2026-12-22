@@ -13,8 +13,7 @@
 # /warehouse.yaml                          @platform-team
 # /project.yaml                            @platform-team
 
-# [Verification & Credentials]
-# /verification/                           @sre-team @platform-team
+# [Credentials]
 # /credentials/                            @security-team
 
 # [CI/CD & Compliance]

@@ -43,10 +43,3 @@ spec:
               value: ${{ vars.appURL }}
             - name: mrLabel
               value: kargo-staging-promotion
-
-  verification:
-    analysisTemplates:
-      - name: vm-smoke-test
-    args:
-      - name: target-url
-        value: https://guestbook-staging.example.com

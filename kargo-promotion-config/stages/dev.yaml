@@ -40,10 +40,3 @@ spec:
               value: dev
             - name: appURL
               value: ${{ vars.appURL }}
-
-  verification:
-    analysisTemplates:
-      - name: vm-health-check
-    args:
-      - name: target-url
-        value: https://guestbook-dev.example.com

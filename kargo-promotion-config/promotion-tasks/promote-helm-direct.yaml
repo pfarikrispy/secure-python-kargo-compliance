@@ -103,3 +103,14 @@ spec:
         successExpression: >-
           response.status == 200 &&
           response.body.version == imageFrom(vars.imageRepo).Tag
+
+    # 7. Native Kargo HTTP health verification (no Argo Rollouts AnalysisTemplate CRD required)
+    - uses: http
+      as: verify-healthz
+      retry:
+        timeout: 2m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/healthz
+        pollInterval: 10s
+        successExpression: response.status == 200 && response.body.status == 'ok'
