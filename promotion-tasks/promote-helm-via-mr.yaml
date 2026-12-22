@@ -136,3 +136,25 @@ spec:
         successExpression: >-
           response.status == 200 &&
           response.body.version == imageFrom(vars.imageRepo).Tag
+
+    # 9. Native Kargo HTTP health verification (no Argo Rollouts AnalysisTemplate CRD required)
+    - uses: http
+      as: verify-healthz
+      retry:
+        timeout: 5m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/healthz
+        pollInterval: 15s
+        successExpression: response.status == 200 && response.body.status == 'ok'
+
+    # 10. Native Kargo HTTP API smoke test verifying /api/entries responds cleanly
+    - uses: http
+      as: verify-api-entries
+      retry:
+        timeout: 2m
+      config:
+        method: GET
+        url: ${{ vars.appURL }}/api/entries
+        pollInterval: 15s
+        successExpression: response.status == 200 && has(response.body.entries)

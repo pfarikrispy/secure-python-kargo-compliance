@@ -58,10 +58,3 @@ spec:
                 "text": "Guestbook distroless image ${{ imageFrom(vars.imageRepo).Tag }} promoted to prod via Helm (${{ vars.appURL }})"
               }
             successExpression: response.status >= 200 && response.status < 300
-
-  verification:
-    analysisTemplates:
-      - name: vm-prod-verification
-    args:
-      - name: target-url
-        value: https://guestbook.example.com
