@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-22
+
+### Architectural Explainer: Stage 5 Consolidation — Eliminating Argo Rollouts CRDs & Deduplicating `cert-manager`
+
+In Stage 5 of the consolidation roadmap, we reduced Kubernetes control-plane CRD sprawl and eliminated a latent `cert-manager` reconciliation conflict:
+
+1. **Native Kargo HTTP Verification (Zero Argo Rollouts CRDs):** In `kargo-promotion-config`, the three `argoproj.io/v1alpha1` `AnalysisTemplate` manifests only performed simple HTTP `GET` checks against `/healthz` and `/api/entries` — requiring an entire `Argo Rollouts` controller and CRD suite in the cluster without using canary traffic splitting or Prometheus metrics. Moving those checks into native Kargo `http` steps (`verify-healthz`, `verify-api-entries`) inside `promote-helm-direct` and `promote-helm-via-mr` keeps Kargo 100% self-contained with zero extra CRDs.
+2. **Single Source of Truth for ECDSA P-384 Certificates (`guestbook-app`):** `envs/staging/values.yaml` and `envs/prod/values.yaml` previously set `cert-manager.io/*` annotations on the `Ingress` *while* also enabling the explicit `charts/guestbook/templates/certificate.yaml` `Certificate` targeting the same `secretName`. Removing the duplicate `cert-manager.io/*` Ingress annotations prevents `cert-manager`'s `ingress-shim` from competing with the explicit `Certificate` resource over the same TLS `Secret`.
+
+### Changed
+- Removed duplicate `cert-manager.io/*` Ingress annotations from `envs/staging/values.yaml` and `envs/prod/values.yaml`, leaving `charts/guestbook/templates/certificate.yaml` (`tls.certManager.*`) as the sole owner of each ECDSA P-384 `Certificate`.
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`3.9.0`), and `charts/guestbook/Chart.yaml` (`version: 0.11.0`, `appVersion: "3.9.0"`).
+
 ## [3.8.0] - 2026-12-22
 
 ### Architectural Explainer: Stage 4 Consolidation — Removing `crane` & Closing the Unsigned-Tag Race with `cosign`
