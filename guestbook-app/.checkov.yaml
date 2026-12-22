@@ -5,7 +5,6 @@ directory:
 framework:
   - dockerfile
   - helm
-  - ansible
   - gitlab_ci
 compact: true
 quiet: false

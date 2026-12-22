@@ -101,19 +101,17 @@ def create_app(env_dir: str | Path | None = None) -> Flask:
     env_name = os.getenv("GUESTBOOK_ENV", "dev")
     resolved_env_dir = Path(env_dir) if env_dir else base_dir / "envs" / env_name
 
-    env_config = _load_yaml(resolved_env_dir / "config.yaml")
-    release_info = _load_yaml(resolved_env_dir / "release.yaml")
+    values_cfg = _load_yaml(resolved_env_dir / "values.yaml")
+    values_env = values_cfg.get("env", {})
+    values_img = values_cfg.get("image", {})
 
-    app_cfg = env_config.get("app", {})
-    rel_cfg = release_info.get("app", {})
-
-    app.config["ENV_NAME"] = env_config.get("environment", env_name)
-    app.config["APP_VERSION"] = os.getenv("GUESTBOOK_VERSION", rel_cfg.get("version", "0.0.0-dev"))
-    app.config["APP_COMMIT"] = os.getenv("GUESTBOOK_COMMIT", rel_cfg.get("commit", "unknown"))
-    app.config["DB_PATH"] = os.getenv(
-        "GUESTBOOK_DB_PATH",
-        app_cfg.get("db_path", str(base_dir / f"guestbook-{env_name}.db")),
+    app.config["ENV_NAME"] = os.getenv("GUESTBOOK_ENV", values_env.get("GUESTBOOK_ENV", env_name))
+    app.config["APP_VERSION"] = os.getenv(
+        "GUESTBOOK_VERSION",
+        values_env.get("GUESTBOOK_VERSION", values_img.get("tag", "0.0.0-dev")),
     )
+    app.config["APP_COMMIT"] = os.getenv("GUESTBOOK_COMMIT", values_env.get("GUESTBOOK_COMMIT", "unknown"))
+    app.config["DB_PATH"] = os.getenv("GUESTBOOK_DB_PATH", str(base_dir / f"guestbook-{env_name}.db"))
     app.config["MAX_CONTENT_LENGTH"] = int(os.getenv("GUESTBOOK_MAX_CONTENT_LENGTH", str(16 * 1024)))
     app.config["CSRF_COOKIE_NAME"] = "guestbook_csrf"
 

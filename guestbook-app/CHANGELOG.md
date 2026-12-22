@@ -5,6 +5,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-22
+
+### Architectural Explainer: Stage 6 — Consolidation Complete (`v3.5.0` → `v4.0.0`)
+
+`v4.0.0` completes the 6-stage toolset consolidation and attack-surface reduction initiative while breaking cleanly with the legacy `v1.0.0` cloud-VM layout on `main` (which remains permanently preserved in the `v1.0.0` Git tag and `evolution.md`):
+
+- **Legacy VM Pruning:** Removed 12 obsolete VM files (`deploy/ansible`, `deploy/systemd`, `deploy/scripts`, and `envs/*/{config.yaml,release.yaml,inventory.ini}`), dropped `ansible` from `.checkov.yaml`, and updated `app/main.py` to read `envs/<env>/values.yaml` directly as the single source of truth.
+- **Migration to `uv` (`uv.lock` + `dhi.io/uv`):** Replaced experimental `pip lock` (`pylock.toml` / `pylock.dev.toml`) with cross-platform SHA-256 `uv.lock`, exported hash-locked `requirements.lock` / `requirements-dev.lock` via `uv export --frozen`, added `lint:uv-lock` (`dhi.io/uv:0.14.0-debian13-dev`) to enforce zero lockfile drift, hashed `uv.lock` in SLSA v1.0 Provenance, and extended `CI-SCRIPT-002` to require `--frozen`/`--locked` on all CI `uv` commands. Trivy `fs` now natively scans `uv.lock` in both repositories.
+- **6-Stage Before vs. After (`v3.5.0` → `v4.0.0`):**
+  - **Fallback CI Images:** **7** (`hadolint`, `checkov`, `opengrep`, `trivy`, `gitleaks`, `kaniko`, `glsec`) → **1** (`docker.io/bridgecrew/checkov:3.4.15`); **29 of 31** image references across both repos now run on hardened `cgr.dev` / `dhi.io` images (`ghcr.io` and `gcr.io` eliminated).
+  - **Defense-in-Depth Coverage:** **2 independent opinions** across IaC/Dockerfile (`Checkov` + `Trivy misconfig`), offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy uv.lock` + `pip-audit` PyPA DB), Secrets (`Gitleaks` + `Trivy secret`), and `.gitlab-ci.yml` compliance (`Checkov gitlab_ci` + stdlib `ci:pipeline-compliance`).
+  - **Cluster & Release Hardening:** Zero Argo Rollouts CRDs (native Kargo HTTP checks), single-owner ECDSA P-384 `cert-manager` `Certificate`, atomic Cosign sign-then-tag closing the Kargo unsigned-tag race, offline `trivy sbom` on verified platform SPDX DSSE attestations, and `inherit: { variables: false }` on all static CI jobs.
+
+### Added
+- `uv.lock` (cross-platform SHA-256 lockfile) and `lint:uv-lock` CI job (`dhi.io/uv:0.14.0-debian13-dev@sha256:05d3c44c...`) verifying zero drift between `uv.lock` and exported `requirements*.lock`.
+- `uv.lock` SHA-256 hashing in `scripts/generate_slsa_provenance.py` and `--frozen`/`--locked` `uv` enforcement under `CI-SCRIPT-002` in `scripts/check_trusted_registries.py`.
+
+### Changed
+- Updated `app/main.py` to read `envs/<env>/values.yaml` directly instead of legacy `config.yaml`/`release.yaml`.
+- Exported `requirements.lock` and `requirements-dev.lock` directly from `uv.lock` via `uv export --frozen`.
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`4.0.0`), `.dockerignore`, `.gitlab/CODEOWNERS`, `.checkov.yaml`, and `charts/guestbook/Chart.yaml` (`version: 1.0.0`, `appVersion: "4.0.0"`).
+
+### Removed *(Breaking for Legacy VM Workflows — Preserved in `v1.0.0` Tag)*
+- Legacy cloud-VM deployment assets: `deploy/ansible/deploy.yml`, `deploy/systemd/guestbook.service`, `deploy/scripts/deploy-vm.sh`, and `envs/{dev,staging,prod}/{config.yaml,release.yaml,inventory.ini}`.
+- Experimental `pylock.toml` and `pylock.dev.toml`.
+
 ## [3.9.0] - 2026-12-22
 
 ### Architectural Explainer: Stage 5 Consolidation — Eliminating Argo Rollouts CRDs & Deduplicating `cert-manager`

@@ -44,7 +44,7 @@ def collect_resolved_dependencies(root: Path) -> list[dict]:
                     }
                 )
 
-    for rel in ("requirements.lock", "pyproject.toml", "charts/guestbook/Chart.yaml"):
+    for rel in ("uv.lock", "requirements.lock", "pyproject.toml", "charts/guestbook/Chart.yaml"):
         p = root / rel
         if p.exists():
             deps.append(
