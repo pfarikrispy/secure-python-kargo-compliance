@@ -144,11 +144,11 @@ verify:base-images:
     paths:
       - "${REPORTS_DIR}/upstream-sboms/"
 
-# 3b. Scan verified upstream base-image SPDX SBOM attestations offline with Trivy (no redundant image pull)
+# 3b. Scan verified upstream base-image SPDX SBOM attestations offline with Trivy (DHI hardened)
 scan:base-image-sbom:
   stage: security
   image:
-    name: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   needs:
     - job: verify:base-images
@@ -284,12 +284,11 @@ sast:ruff:
     reports:
       junit: "${REPORTS_DIR}/ruff-junit.xml"
 
-# 6a. Multi-scanner Trivy filesystem check: SCA + OSS licenses + IaC/Dockerfile Opinion #2 + Secrets Opinion #2
-#     Fallback to docker.io (digest-pinned): cgr.dev/chainguard/trivy requires paid tier
+# 6a. Multi-scanner Trivy filesystem check: SCA + OSS licenses + IaC/Dockerfile Opinion #2 + Secrets Opinion #2 (DHI hardened)
 security:trivy-fs:
   stage: security
   image:
-    name: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -365,12 +364,11 @@ sca:pip-audit:
     reports:
       junit: "${REPORTS_DIR}/pip-audit-junit.xml"
 
-# 7. Full-git-history secret detection Opinion #1: Gitleaks
-#    Fallback to docker.io (digest-pinned): cgr.dev/chainguard/gitleaks requires paid tier
+# 7. Full-git-history secret detection Opinion #1: Gitleaks (DHI hardened)
 secrets:gitleaks:
   stage: security
   image:
-    name: docker.io/zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    name: dhi.io/gitleaks:8.30.1-debian13-dev@sha256:05f7e23ea0110c2c2e73cccfd2a58468674d3add172cee3da2a15c4f7dd54f12
     entrypoint: [""]
   inherit:
     variables: false
@@ -462,12 +460,11 @@ test:python:
 # Stage: package (only runs after upstream base-image, SAST, SCA & unit tests pass)
 # ==============================================================================
 
-# 9. Build and push candidate SHA image (SemVer tag is published only after Trivy & compliance pass)
-#    Fallback to gcr.io (digest-pinned): cgr.dev/chainguard/kaniko requires paid tier
+# 9. Build and push candidate SHA image with Docker Hardened Images (DHI) BuildKit (requires DOCKER_AUTH_CONFIG for dhi.io)
 build:distroless-image:
   stage: package
   image:
-    name: gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:c3109d5926a997b100c4343944e06c6b30a6804b2f9abe0994d3de6ef92b028e
+    name: dhi.io/buildkit:0.35.2-debian13-dev@sha256:7c86ed58a294101e9f48a863313a1e2e4bab467d829a57e20aa7def529e1f355
     entrypoint: [""]
   needs:
     - job: verify:base-images
@@ -476,24 +473,37 @@ build:distroless-image:
     - job: sast:ruff
     - job: sca:pip-audit
     - job: test:python
+  variables:
+    BUILDKITD_FLAGS: "--oci-worker-no-process-sandbox"
   <<: *default_rules
+  before_script:
+    - mkdir -p "${REPORTS_DIR}" ~/.docker
   script:
-    - mkdir -p /kaniko/.docker
-    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > /kaniko/.docker/config.json
-    - /kaniko/executor
-        --context "${CI_PROJECT_DIR}"
-        --dockerfile "${CI_PROJECT_DIR}/Dockerfile"
-        --destination "${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA}"
+    - echo "{\"auths\":{\"${CI_REGISTRY}\":{\"auth\":\"$(printf "%s:%s" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" | base64 | tr -d '\n')\"}}}" > ~/.docker/config.json
+    - chmod 600 ~/.docker/config.json
+    - buildctl-daemonless.sh build
+        --frontend dockerfile.v0
+        --local context="${CI_PROJECT_DIR}"
+        --local dockerfile="${CI_PROJECT_DIR}"
+        --import-cache "type=registry,ref=${IMAGE_REPO}:buildcache"
+        --export-cache "type=registry,ref=${IMAGE_REPO}:buildcache,mode=max"
+        --output "type=image,name=${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA},push=true"
+        --metadata-file "${REPORTS_DIR}/build-metadata.json"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/build-metadata.json"
 
 # ==============================================================================
 # Stage: container-scan
 # ==============================================================================
 
-# 10. Scan the built candidate image for CVEs & embedded secrets + generate CycloneDX SBOM
+# 10. Scan the built candidate image for CVEs & embedded secrets + generate CycloneDX SBOM (DHI hardened Trivy)
 scan:container-cve:
   stage: container-scan
   image:
-    name: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   needs:
     - job: build:distroless-image

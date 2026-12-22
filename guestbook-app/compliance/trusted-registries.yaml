@@ -10,6 +10,3 @@ trusted_registries:
 # exists in dhi.io or cgr.dev; all pinned by immutable @sha256 digest).
 approved_fallbacks:
   docker.io/bridgecrew/checkov: "No free hardened equivalent in dhi.io or cgr.dev"
-  docker.io/aquasec/trivy: "cgr.dev/chainguard/trivy requires paid tier; digest-pinned upstream fallback"
-  docker.io/zricethezav/gitleaks: "cgr.dev/chainguard/gitleaks requires paid tier; digest-pinned upstream fallback"
-  gcr.io/kaniko-project/executor: "cgr.dev/chainguard/kaniko requires paid tier; digest-pinned upstream fallback"
