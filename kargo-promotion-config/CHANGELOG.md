@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-22
+
+### Changed
+- Aligned release version with `guestbook-app` `v3.8.0` (Stage 4 consolidation: removed `crane` / `release:publish-semver-tag` in favor of atomic sign-then-tag via `cosign copy` using BuildKit's `build-metadata.json`, closing the unsigned-tag polling race window for Kargo's `Warehouse`).
+
 ## [3.7.1] - 2026-12-22
 
 ### Security & Hardening (Stage 3: `dhi.io` CI Migration)
