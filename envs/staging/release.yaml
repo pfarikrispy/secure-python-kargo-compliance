@@ -1,5 +1,0 @@
-# Managed by Akuity Kargo (updated via PR from Kargo staging Stage)
-app:
-  version: v1.0.0
-  commit: initial
-  package_url: https://artifacts.example.com/guestbook/guestbook-app-v1.0.0.tar.gz

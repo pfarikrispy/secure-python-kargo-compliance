@@ -9,11 +9,10 @@ venv
 __pycache__
 *.py[cod]
 *.db
-pylock*.toml
+uv.lock
 requirements-dev.lock
 reports/
 scripts/
 tests/
 charts/
-deploy/
 .DS_Store

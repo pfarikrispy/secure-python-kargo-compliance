@@ -25,6 +25,7 @@ PIPE_TO_SHELL_RE = re.compile(
     r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash|ash|dash|zsh|ksh|python[23]?)\b"
 )
 PIP_INSTALL_RE = re.compile(r"\bpip3?\s+install\b")
+UV_CMD_RE = re.compile(r"\buv\s+(?:sync|run|export|lock)\b")
 STATIC_STAGES = {"lint", "security", "test", "ci-compliance"}
 RESERVED_TOP_KEYS = {"stages", "variables", "default", "workflow", "include"}
 
@@ -434,12 +435,13 @@ def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
                 add_failure(pipe_tc, "CI-SCRIPT-001", "remote-pipe-to-shell", msg, ci_path.name, cmd_line)
 
         pip_cmds = [(ln, c) for ln, c in commands if PIP_INSTALL_RE.search(c)]
-        if pip_cmds:
+        uv_cmds = [(ln, c) for ln, c in commands if UV_CMD_RE.search(c)]
+        if pip_cmds or uv_cmds:
             pip_tc = ET.SubElement(
                 testsuite,
                 "testcase",
                 classname=ci_path.name,
-                name=f"[CI-SCRIPT-002] job:{job.name} hash-verified-pip-install",
+                name=f"[CI-SCRIPT-002] job:{job.name} hash-verified-python-deps",
             )
             for cmd_line, cmd in pip_cmds:
                 has_hashes = "--require-hashes" in cmd
@@ -450,6 +452,13 @@ def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
                         f"({ci_path.name}:{cmd_line}): {cmd}"
                     )
                     add_failure(pip_tc, "CI-SCRIPT-002", "unhashed-pip-install", msg, ci_path.name, cmd_line)
+            for cmd_line, cmd in uv_cmds:
+                if "--frozen" not in cmd and "--locked" not in cmd:
+                    msg = (
+                        f"Job '{job.name}' runs `uv` without `--frozen` or `--locked` "
+                        f"({ci_path.name}:{cmd_line}): {cmd}"
+                    )
+                    add_failure(pip_tc, "CI-SCRIPT-002", "unlocked-uv-command", msg, ci_path.name, cmd_line)
 
     total_tests = len(testsuite.findall("testcase"))
     testsuite.set("tests", str(total_tests))
