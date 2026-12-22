@@ -28,11 +28,11 @@ All CI job images are pinned to verified `@sha256:...` digests (kept updated via
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
 | `lint` | `lint:kustomize` | `cgr.dev/chainguard/kubectl:latest-dev@sha256:...` | Validates `kubectl kustomize .` across all Kargo resources |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | **IaC Opinion #1 + GitLab CI Opinion #1**: scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
-| `security` | `security:trivy-fs` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | **IaC Opinion #2 + Secrets Opinion #2**: scans Kubernetes/Kargo YAML & working tree (`--scanners misconfig,secret`) → `trivy-fs.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(sole fallback)* | **IaC Opinion #1 + GitLab CI Opinion #1**: scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
+| `security` | `security:trivy-fs` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | **IaC Opinion #2 + Secrets Opinion #2**: scans Kubernetes/Kargo YAML & working tree (`--scanners misconfig,secret`) → `trivy-fs.{sarif,-junit.xml}` |
 | `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked `bandit==1.9.4` AST scan on `scripts/` (`requirements-dev.lock`) → `bandit.{sarif,-junit.xml}` |
 | `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `scripts/` → `ruff.{sarif,-junit.xml}` |
-| `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | **Secrets Opinion #1**: scans full Git commit history (`GIT_DEPTH: 0`) → `gitleaks.{sarif,-junit.xml}` |
+| `security` | `secrets:gitleaks` | `dhi.io/gitleaks:8.30.1-debian13-dev@sha256:...` | **Secrets Opinion #1**: scans full Git commit history (`GIT_DEPTH: 0`) → `gitleaks.{sarif,-junit.xml}` |
 | `security` | `security:crypto-cbom` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Audits weak TLS/keys/ciphers/hashes & generates CycloneDX 1.6 CBOM → `cbom.cdx.json`, `crypto-audit.{sarif,-junit.xml}` |
 | `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, and safe `script:` rules (`scripts/check_trusted_registries.py`) → `trusted-registries.{sarif,-junit.xml}` |
 
