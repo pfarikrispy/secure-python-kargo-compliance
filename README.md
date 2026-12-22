@@ -2,7 +2,7 @@
 
 A **Python 3.13 / Flask** Guestbook web application hosted on **GitLab**, packaged as a minimal **Chainguard hardened image** (`cgr.dev/chainguard/python@sha256:...`), verified upstream and keyless-signed with **Cosign + signed CycloneDX SBOM + SLSA v1.0 Provenance**, deployed via a signed OCI **Helm chart** (`charts/guestbook/`), and promoted across `dev`, `staging`, and `prod` by **Akuity Kargo**.
 
-> Legacy cloud VM deployment assets (`deploy/` and `envs/*/{release.yaml,config.yaml,inventory.ini}`) are preserved from the initial VM-based milestone (`v1.0.0`). See [evolution.md](./evolution.md) for the full chronological file tree and [CHANGELOG.md](./CHANGELOG.md) for release notes and the multi-stage toolset consolidation roadmap.
+> Legacy `v1.0.0` cloud VM deployment assets were pruned from `main` in `v4.0.0` and remain permanently preserved in the `v1.0.0` Git tag. See [evolution.md](./evolution.md) for the full chronological file tree and [CHANGELOG.md](./CHANGELOG.md) for release notes and the completed 6-stage consolidation summary.
 
 ## Environment Separation by Folder (Not Branches)
 
@@ -23,22 +23,19 @@ envs/
 
 Endpoints: `GET /`, `POST /entries`, `GET/POST /api/entries`, `GET /healthz`, `GET /version`.
 
-## Python 3.13 & Locked Dependencies
+## Python 3.13 & `uv` Hash-Locked Dependencies
 
-Direct dependencies are pinned in `pyproject.toml` (`requires-python = ">=3.13,<3.14"`) and locked with multi-platform SHA-256 hashes:
-- `requirements.lock` — Runtime dependencies (`Flask==3.1.3`, `PyYAML==6.0.5`, `gunicorn==27.0.1`; used by `Dockerfile` with `pip install --no-deps --require-hashes`)
-- `requirements-dev.lock` — Runtime + offline SAST/SCA/test dependencies (`bandit==1.9.4`, `pip-audit==2.10.1`, `pytest==9.0.3`, `ruff==0.17.8`; used by GitLab CI `sast:bandit`, `sast:ruff`, `sca:pip-audit`, and `test:python`)
-- `pylock.toml` / `pylock.dev.toml` — PEP 751 lockfiles generated via `python3.13 -m pip lock`
+Direct dependencies are pinned in `pyproject.toml` (`requires-python = ">=3.13,<3.14"`) and locked with cross-platform SHA-256 hashes via **`uv`**:
+- `uv.lock` — Canonical cross-platform SHA-256 lockfile (natively scanned by Trivy `fs` and hashed in SLSA v1.0 Provenance)
+- `requirements.lock` — Exported runtime dependencies (`uv export --frozen --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock`; used by `Dockerfile` with `--no-deps --require-hashes`)
+- `requirements-dev.lock` — Exported runtime + offline SAST/SCA/test dependencies (`bandit==1.9.4`, `pip-audit==2.10.1`, `pytest==9.0.3`, `ruff==0.17.8`; used by GitLab CI `sast:bandit`, `sast:ruff`, `sca:pip-audit`, and `test:python`)
 
 ### Running Locally
 
 ```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-pip install --no-deps --require-hashes -r requirements-dev.lock
-pip install --no-deps --no-build-isolation -e .
-pytest -v
-GUESTBOOK_ENV=dev guestbook
+uv sync --frozen --extra dev
+uv run --frozen --extra dev pytest -v
+GUESTBOOK_ENV=dev uv run --frozen guestbook
 ```
 
 ## Hardened Container Image (`cgr.dev` / Digest-Pinned)
@@ -48,9 +45,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v3.9.0 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v4.0.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v3.9.0
+  registry.gitlab.com/example-group/guestbook-app:v4.0.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -79,9 +76,10 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | :--- | :--- | :--- | :--- |
 | `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
+| `lint` | `lint:uv-lock` | `dhi.io/uv:0.14.0-debian13-dev@sha256:...` | Verifies zero drift between `uv.lock` and exported SHA-256 `requirements*.lock` (`uv export --frozen`) |
 | `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & resolves verified `linux/amd64` SPDX DSSE SBOM attestations (`base-*.spdx.dsse.json`) |
 | `security` | `scan:base-image-sbom` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | Offline `trivy sbom` `HIGH,CRITICAL` CVE scan on verified upstream SPDX DSSE attestations (zero redundant image pull) → `base-image-sbom-*.{sarif,-junit.xml}` |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(sole fallback)* | **IaC/Dockerfile Opinion #1 + GitLab CI Opinion #1**: scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(sole fallback)* | **IaC/Dockerfile Opinion #1 + GitLab CI Opinion #1**: scans Dockerfile, Helm, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
 | `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked PyCQA `bandit==1.9.4` AST scan on `app/` & `scripts/` → `bandit.{sarif,-junit.xml}` |
 | `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `app/`, `scripts/`, `tests/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `security:trivy-fs` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | **IaC/Dockerfile Opinion #2 + Secrets Opinion #2 + Python SCA Opinion #1 + OSS Licenses** (`--scanners vuln,misconfig,secret,license`) → `trivy-fs.{sarif,-junit.xml}` |
