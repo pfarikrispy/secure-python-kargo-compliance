@@ -27,7 +27,7 @@ Endpoints: `GET /`, `POST /entries`, `GET/POST /api/entries`, `GET /healthz`, `G
 
 Direct dependencies are pinned in `pyproject.toml` (`requires-python = ">=3.13,<3.14"`) and locked with multi-platform SHA-256 hashes:
 - `requirements.lock` — Runtime dependencies (`Flask==3.1.3`, `PyYAML==6.0.5`, `gunicorn==27.0.1`; used by `Dockerfile` with `pip install --no-deps --require-hashes`)
-- `requirements-dev.lock` — Runtime + security/test dependencies (`pip-audit==2.10.1`, `pytest==9.0.3`; used by GitLab CI `sca:pip-audit` and `test:python`)
+- `requirements-dev.lock` — Runtime + offline SAST/SCA/test dependencies (`bandit==1.9.4`, `pip-audit==2.10.1`, `pytest==9.0.3`, `ruff==0.17.8`; used by GitLab CI `sast:bandit`, `sast:ruff`, `sca:pip-audit`, and `test:python`)
 - `pylock.toml` / `pylock.dev.toml` — PEP 751 lockfiles generated via `python3.13 -m pip lock`
 
 ### Running Locally
@@ -48,9 +48,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v3.6.0 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v3.7.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v3.6.0
+  registry.gitlab.com/example-group/guestbook-app:v3.7.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -81,8 +81,9 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
 | `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & resolves verified `linux/amd64` SPDX DSSE SBOM attestations (`base-*.spdx.dsse.json`) |
 | `security` | `scan:base-image-sbom` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | Offline `trivy sbom` `HIGH,CRITICAL` CVE scan on verified upstream SPDX DSSE attestations (zero redundant image pull) → `base-image-sbom-*.{sarif,-junit.xml}` |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | **IaC/Dockerfile Opinion #1**: scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
-| `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan (`opengrep scan --config auto --error`) → `opengrep.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | **IaC/Dockerfile Opinion #1 + GitLab CI Opinion #1**: scans Dockerfile, Helm, Ansible, GitLab CI (`.checkov.yaml`, 0 skips) → `checkov.{sarif,-junit.xml}` |
+| `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked PyCQA `bandit==1.9.4` AST scan on `app/` & `scripts/` → `bandit.{sarif,-junit.xml}` |
+| `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `app/`, `scripts/`, `tests/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `security:trivy-fs` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | **IaC/Dockerfile Opinion #2 + Secrets Opinion #2 + Python SCA Opinion #1 + OSS Licenses** (`--scanners vuln,misconfig,secret,license`) → `trivy-fs.{sarif,-junit.xml}` |
 | `security` | `sca:pip-audit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SCA Opinion #2**: hash-locked `pip-audit==2.10.1` (`--require-hashes --disable-pip --vulnerability-service pypi`) on `requirements*.lock` → `pip-audit.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | **Secrets Opinion #1**: full Git commit history scan (`GIT_DEPTH: 0`, `--redact`) → `gitleaks.{sarif,-junit.xml}` |
@@ -90,8 +91,7 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
 | `package` | `build:distroless-image` | `gcr.io/kaniko-project/executor:v1.23.2-debug@sha256:...` *(fallback)* | Rootless build & push of candidate `:$CI_COMMIT_SHORT_SHA` image |
 | `container-scan` | `scan:container-cve` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image for `HIGH,CRITICAL` CVEs and embedded secrets (`--scanners vuln,secret`) → `trivy.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` + `scripts/generate_slsa_provenance.py` → `trusted-registries.{sarif,-junit.xml}`, `slsa-provenance.json` |
+| `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, safe `script:` rules (`scripts/check_trusted_registries.py`) + SLSA v1.0 predicate (`scripts/generate_slsa_provenance.py`) → `trusted-registries.{sarif,-junit.xml}`, `slsa-provenance.json` |
 | `release` | `release:publish-semver-tag` | `cgr.dev/chainguard/crane:latest-dev@sha256:...` | Publishes SemVer `:$CI_COMMIT_TAG` ONLY after Trivy & compliance pass, gating Kargo Freight creation |
 | `release` | `release:publish-helm-oci` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Packages & pushes Helm chart as OCI artifact (`oci://<registry>/charts/guestbook`) |
 | `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Keyless Cosign signing & SLSA v1.0 + CycloneDX SBOM attestation for container image, signed SBOM blob (`sbom.cdx.json.sigstore.json`), and OCI Helm chart |
@@ -108,6 +108,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 ```bash
 checkov --config-file .checkov.yaml
 trivy fs --scanners vuln,misconfig,secret,license --severity HIGH,CRITICAL .
+bandit -r app scripts
+ruff check app scripts tests
 pip-audit --require-hashes --disable-pip --strict --vulnerability-service pypi -r requirements.lock
 python3.13 scripts/check_dockerfile_digests.py
 python3.13 scripts/check_trusted_registries.py
