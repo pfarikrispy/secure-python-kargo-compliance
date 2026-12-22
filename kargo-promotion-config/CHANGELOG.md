@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-22
+
+### Added
+- `pyproject.toml` (`4.0.0`), cross-platform SHA-256 `uv.lock`, and `lint:uv-lock` CI job (`dhi.io/uv:0.14.0-debian13-dev@sha256:05d3c44c...`) enforcing zero drift against exported `requirements-dev.lock`.
+- `--frozen`/`--locked` `uv` command enforcement under `CI-SCRIPT-002` in `scripts/check_trusted_registries.py`.
+
+### Changed
+- Upgraded `security:trivy-fs` to `--scanners vuln,misconfig,secret,license` so Trivy natively scans `uv.lock` alongside Kubernetes/Kargo YAML manifests.
+- Exported `requirements-dev.lock` directly from `uv.lock` via `uv export --frozen`, updated `README.md`, and aligned major release with `guestbook-app` `v4.0.0` (completing the 6-stage toolset consolidation: **8 of 9** CI images hardened on `cgr.dev`/`dhi.io`, `checkov` sole fallback).
+
 ## [3.9.0] - 2026-12-22
 
 ### Architectural Explainer: Stage 5 Consolidation — Native Kargo HTTP Verification (Zero Argo Rollouts CRDs)
