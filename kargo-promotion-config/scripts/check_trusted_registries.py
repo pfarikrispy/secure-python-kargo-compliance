@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Check container images in .gitlab-ci.yml against trusted hardened registries.
+"""Enforce GitLab CI & Dockerfile supply-chain compliance rules (stdlib-only).
 
-Emits BOTH JUnit XML and SARIF 2.1.0 reports so dev teams see:
-  - PASS: Image comes from a trusted hardened registry (dhi.io/, cgr.dev/, registry.gitlab.com/)
-  - WARNING (advisory): Image is a documented fallback in compliance/trusted-registries.yaml
-  - ERROR (fail): Image comes from an untrusted or undocumented registry
+Provides the 2nd independent `.gitlab-ci.yml` compliance opinion alongside Checkov (`gitlab_ci`),
+replacing `glsec` and legacy `gitlab-compliance` while emitting JUnit XML + SARIF 2.1.0:
+  - TRUSTED-REG-001 (error): Image comes from an untrusted or undocumented container registry
+  - TRUSTED-REG-002 (warning): Image uses a documented fallback in compliance/trusted-registries.yaml
+  - CI-PIN-001 (error): CI job/service container image is not pinned by an immutable @sha256 digest
+  - CI-ISOLATE-001 (error): Static scan job using an external fallback image lacks `inherit: variables: false`
+  - CI-SCRIPT-001 (error): CI script pipes remote `curl`/`wget` output into a shell/interpreter
+  - CI-SCRIPT-002 (error): CI script runs `pip install` without `--require-hashes` (or local `--no-deps -e .`)
 """
 
 from __future__ import annotations
@@ -12,9 +16,68 @@ from __future__ import annotations
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+import xml.etree.ElementTree as ET  # nosec B405 # serializes outgoing JUnit XML only; never parses XML
+from dataclasses import dataclass, field
 from pathlib import Path
+
+DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
+PIPE_TO_SHELL_RE = re.compile(
+    r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash|ash|dash|zsh|ksh|python[23]?)\b"
+)
+PIP_INSTALL_RE = re.compile(r"\bpip3?\s+install\b")
+STATIC_STAGES = {"lint", "security", "test", "ci-compliance"}
+RESERVED_TOP_KEYS = {"stages", "variables", "default", "workflow", "include"}
+
+SARIF_RULES = [
+    {
+        "id": "TRUSTED-REG-001",
+        "name": "UntrustedContainerRegistry",
+        "shortDescription": {
+            "text": "Container image does not originate from a trusted hardened registry (dhi.io or cgr.dev)."
+        },
+        "defaultConfiguration": {"level": "error"},
+    },
+    {
+        "id": "TRUSTED-REG-002",
+        "name": "ApprovedFallbackContainerRegistry",
+        "shortDescription": {
+            "text": "Container image uses an approved fallback registry pending a free dhi.io or cgr.dev equivalent."
+        },
+        "defaultConfiguration": {"level": "warning"},
+    },
+    {
+        "id": "CI-PIN-001",
+        "name": "UnpinnedCiContainerImage",
+        "shortDescription": {
+            "text": "GitLab CI job or service image must be pinned by an immutable @sha256 digest."
+        },
+        "defaultConfiguration": {"level": "error"},
+    },
+    {
+        "id": "CI-ISOLATE-001",
+        "name": "FallbackScannerMissingVariableIsolation",
+        "shortDescription": {
+            "text": "Static CI job running a fallback registry image must set `inherit: variables: false`."
+        },
+        "defaultConfiguration": {"level": "error"},
+    },
+    {
+        "id": "CI-SCRIPT-001",
+        "name": "RemotePipeToShellExecution",
+        "shortDescription": {
+            "text": "GitLab CI script must not pipe remote curl/wget downloads directly into a shell or interpreter."
+        },
+        "defaultConfiguration": {"level": "error"},
+    },
+    {
+        "id": "CI-SCRIPT-002",
+        "name": "UnhashedPipInstallInCi",
+        "shortDescription": {
+            "text": "GitLab CI `pip install` commands must enforce `--require-hashes` (or local `--no-deps -e .`)."
+        },
+        "defaultConfiguration": {"level": "error"},
+    },
+]
 
 
 @dataclass
@@ -23,6 +86,20 @@ class ImageRef:
     line: int
     context: str
     image: str
+    is_ci_job: bool = False
+    job_name: str = ""
+
+
+@dataclass
+class CiBlock:
+    name: str
+    line: int
+    anchor: str | None = None
+    stage: str = ""
+    merged_anchors: list[str] = field(default_factory=list)
+    inherit_variables_false: bool = False
+    images: list[ImageRef] = field(default_factory=list)
+    script_lines: list[tuple[int, str]] = field(default_factory=list)
 
 
 def load_policy(policy_path: Path) -> tuple[list[str], dict[str, str]]:
@@ -49,13 +126,14 @@ def load_policy(policy_path: Path) -> tuple[list[str], dict[str, str]]:
     return trusted, fallbacks
 
 
-def scan_gitlab_ci(ci_path: Path) -> list[ImageRef]:
-    refs: list[ImageRef] = []
+def parse_gitlab_ci(ci_path: Path) -> tuple[list[CiBlock], dict[str, CiBlock]]:
+    blocks: list[CiBlock] = []
+    anchors: dict[str, CiBlock] = {}
     if not ci_path.exists():
-        return refs
+        return blocks, anchors
 
-    current_job = "global"
-    in_image_block = False
+    current: CiBlock | None = None
+    subsection: str | None = None
     lines = ci_path.read_text(encoding="utf-8").splitlines()
 
     for lineno, raw in enumerate(lines, start=1):
@@ -63,111 +141,316 @@ def scan_gitlab_ci(ci_path: Path) -> list[ImageRef]:
         if not stripped or stripped.startswith("#"):
             continue
 
-        if not raw.startswith(" ") and not raw.startswith("\t") and stripped.endswith(":"):
-            key = stripped[:-1].strip()
-            if key not in ("stages", "variables", "default", "workflow", "include"):
-                current_job = key
-            in_image_block = False
-            continue
-
-        img_match = re.match(r"^\s{2}image:\s*(.*)$", raw)
-        if img_match:
-            val = img_match.group(1).strip().strip("\"'")
-            if val:
-                refs.append(ImageRef(ci_path.name, lineno, f"job:{current_job}", val))
-                in_image_block = False
+        if not raw.startswith(" ") and not raw.startswith("\t"):
+            subsection = None
+            top_match = re.match(r"^([A-Za-z0-9_.:-]+):\s*(?:&([A-Za-z0-9_-]+))?\s*$", stripped)
+            if top_match:
+                key, anchor = top_match.group(1), top_match.group(2)
+                if key in RESERVED_TOP_KEYS:
+                    current = None
+                else:
+                    current = CiBlock(name=key, line=lineno, anchor=anchor)
+                    blocks.append(current)
+                    if anchor:
+                        anchors[anchor] = current
             else:
-                in_image_block = True
+                current = None
             continue
 
-        if in_image_block:
-            name_match = re.match(r"^\s{4}name:\s*(.+)$", raw)
-            if name_match:
-                val = name_match.group(1).strip().strip("\"'")
-                refs.append(ImageRef(ci_path.name, lineno, f"job:{current_job}", val))
-                in_image_block = False
-            elif not raw.startswith("    "):
-                in_image_block = False
+        if current is None:
+            continue
 
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 2:
+            subsection = None
+            stage_m = re.match(r"^\s{2}stage:\s*(\S+)", raw)
+            if stage_m:
+                current.stage = stage_m.group(1).strip("\"'")
+                continue
+
+            merge_m = re.match(r"^\s{2}<<:\s*(.+)$", raw)
+            if merge_m:
+                current.merged_anchors.extend(re.findall(r"\*([A-Za-z0-9_-]+)", merge_m.group(1)))
+                continue
+
+            if re.match(r"^\s{2}inherit:\s*\{\s*variables:\s*false\s*\}", raw):
+                current.inherit_variables_false = True
+                continue
+            if re.match(r"^\s{2}inherit:\s*$", raw):
+                subsection = "inherit"
+                continue
+
+            img_m = re.match(r"^\s{2}image:\s*(.*)$", raw)
+            if img_m:
+                val = img_m.group(1).strip().strip("\"'")
+                if val:
+                    current.images.append(
+                        ImageRef(ci_path.name, lineno, f"job:{current.name}", val, True, current.name)
+                    )
+                else:
+                    subsection = "image"
+                continue
+
+            if re.match(r"^\s{2}services:\s*$", raw):
+                subsection = "services"
+                continue
+
+            if re.match(r"^\s{2}(?:before_script|script|after_script):\s*$", raw):
+                subsection = "script"
+                continue
+            continue
+
+        if indent >= 4:
+            if subsection == "inherit":
+                if re.match(r"^\s{4}variables:\s*false\b", raw):
+                    current.inherit_variables_false = True
+            elif subsection == "image":
+                name_m = re.match(r"^\s{4}name:\s*(.+)$", raw)
+                if name_m:
+                    val = name_m.group(1).strip().strip("\"'")
+                    current.images.append(
+                        ImageRef(ci_path.name, lineno, f"job:{current.name}", val, True, current.name)
+                    )
+            elif subsection == "services":
+                svc_inline = re.match(r"^\s{4}-\s*(?:name:\s*)?(\S.+)$", raw)
+                svc_nested = re.match(r"^\s{6}name:\s*(.+)$", raw)
+                if svc_inline and not svc_inline.group(1).strip().endswith(":"):
+                    val = svc_inline.group(1).strip().strip("\"'")
+                    current.images.append(
+                        ImageRef(ci_path.name, lineno, f"service:{current.name}", val, True, current.name)
+                    )
+                elif svc_nested:
+                    val = svc_nested.group(1).strip().strip("\"'")
+                    current.images.append(
+                        ImageRef(ci_path.name, lineno, f"service:{current.name}", val, True, current.name)
+                    )
+            elif subsection == "script":
+                current.script_lines.append((lineno, stripped))
+
+    return blocks, anchors
+
+
+def scan_dockerfiles(root: Path) -> list[ImageRef]:
+    refs: list[ImageRef] = []
+    candidates = sorted(
+        p
+        for p in root.rglob("*")
+        if p.is_file()
+        and ".git" not in p.parts
+        and (
+            p.name.lower() == "dockerfile"
+            or p.name.lower().startswith("dockerfile.")
+            or p.name.lower().endswith(".dockerfile")
+        )
+    )
+    for df_path in candidates:
+        rel = df_path.relative_to(root).as_posix()
+        stages: set[str] = set()
+        for lineno, raw in enumerate(df_path.read_text(encoding="utf-8").splitlines(), start=1):
+            match = re.match(
+                r"^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+([A-Za-z0-9_.-]+))?",
+                raw,
+                re.IGNORECASE,
+            )
+            if not match:
+                continue
+            img, alias = match.group(1), match.group(2)
+            if img.lower() != "scratch" and img.lower() not in stages:
+                refs.append(ImageRef(rel, lineno, f"{rel}:FROM", img, is_ci_job=False))
+            if alias:
+                stages.add(alias.lower())
     return refs
 
 
-def evaluate(
-    refs: list[ImageRef],
-    trusted: list[str],
-    fallbacks: dict[str, str],
-    junit_out: Path,
-    sarif_out: Path,
-) -> int:
-    testsuite = ET.Element("testsuite", name="trusted-container-registries")
+def coalesce_continuations(script_lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    merged: list[tuple[int, str]] = []
+    acc_line: int | None = None
+    acc_parts: list[str] = []
+
+    for lineno, text in script_lines:
+        clean = text[2:].strip() if text.startswith("- ") else text
+        if clean in ("|", ">", "|-", ">-"):
+            continue
+        if acc_line is None:
+            acc_line = lineno
+        if clean.endswith("\\"):
+            acc_parts.append(clean[:-1].strip())
+        else:
+            acc_parts.append(clean)
+            merged.append((acc_line, " ".join(acc_parts)))
+            acc_line = None
+            acc_parts = []
+
+    if acc_line is not None and acc_parts:
+        merged.append((acc_line, " ".join(acc_parts)))
+    return merged
+
+
+def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
+    policy_path = root / "compliance" / "trusted-registries.yaml"
+    ci_path = root / ".gitlab-ci.yml"
+    trusted, fallbacks = load_policy(policy_path)
+    blocks, anchors = parse_gitlab_ci(ci_path)
+    real_jobs = [b for b in blocks if not b.name.startswith(".")]
+
+    ci_refs = [ref for job in real_jobs for ref in job.images]
+    df_refs = scan_dockerfiles(root)
+    all_refs = ci_refs + df_refs
+
+    testsuite = ET.Element("testsuite", name="ci-pipeline-and-registry-compliance")
     sarif_results: list[dict] = []
 
-    total = 0
     failures = 0
     skipped = 0
 
-    for ref in refs:
-        total += 1
-        repo_only = ref.image.split("@", 1)[0].split(":", 1)[0]
-        tc_name = f"{ref.context} -> {ref.image}"
-        tc = ET.SubElement(testsuite, "testcase", classname=ref.source_file, name=tc_name)
-
-        if any(ref.image.startswith(prefix) for prefix in trusted):
-            continue
-
-        fallback_reason = next(
-            (reason for prefix, reason in fallbacks.items() if repo_only == prefix or ref.image.startswith(prefix + ":")),
-            None,
+    def add_failure(tc: ET.Element, rule_id: str, fail_type: str, msg: str, uri: str, line: int) -> None:
+        nonlocal failures
+        failures += 1
+        fail_el = ET.SubElement(tc, "failure", type=fail_type, message=msg)
+        fail_el.text = msg
+        sarif_results.append(
+            {
+                "ruleId": rule_id,
+                "level": "error",
+                "message": {"text": msg},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": uri},
+                            "region": {"startLine": line},
+                        }
+                    }
+                ],
+            }
         )
 
-        if fallback_reason is not None:
-            skipped += 1
-            msg = (
-                f"Advisory: '{ref.image}' in {ref.context} uses a fallback registry instead of "
-                f"dhi.io/cgr.dev. Approved exception: {fallback_reason}"
-            )
-            ET.SubElement(tc, "skipped", type="approved-fallback", message=msg)
-            sarif_results.append(
-                {
-                    "ruleId": "TRUSTED-REG-002",
-                    "level": "warning",
-                    "message": {"text": msg},
-                    "locations": [
-                        {
-                            "physicalLocation": {
-                                "artifactLocation": {"uri": ref.source_file},
-                                "region": {"startLine": ref.line},
-                            }
-                        }
-                    ],
-                }
-            )
-        else:
-            failures += 1
-            msg = (
-                f"Untrusted image '{ref.image}' in {ref.context} ({ref.source_file}:{ref.line}). "
-                f"Must use a hardened registry ({', '.join(trusted)}) or be explicitly documented "
-                f"in compliance/trusted-registries.yaml."
-            )
-            fail_el = ET.SubElement(tc, "failure", type="untrusted-registry", message=msg)
-            fail_el.text = msg
-            sarif_results.append(
-                {
-                    "ruleId": "TRUSTED-REG-001",
-                    "level": "error",
-                    "message": {"text": msg},
-                    "locations": [
-                        {
-                            "physicalLocation": {
-                                "artifactLocation": {"uri": ref.source_file},
-                                "region": {"startLine": ref.line},
-                            }
-                        }
-                    ],
-                }
-            )
+    hardened_count = 0
+    fallback_count = 0
+    untrusted_count = 0
 
-    testsuite.set("tests", str(total))
+    for ref in all_refs:
+        repo_only = ref.image.split("@", 1)[0].split(":", 1)[0]
+        tc = ET.SubElement(
+            testsuite,
+            "testcase",
+            classname=ref.source_file,
+            name=f"[TRUSTED-REG] {ref.context} -> {ref.image}",
+        )
+
+        is_trusted = any(ref.image.startswith(prefix) for prefix in trusted)
+        if is_trusted:
+            hardened_count += 1
+        else:
+            fallback_reason = next(
+                (
+                    reason
+                    for prefix, reason in fallbacks.items()
+                    if repo_only == prefix or ref.image.startswith(prefix + ":")
+                ),
+                None,
+            )
+            if fallback_reason is not None:
+                fallback_count += 1
+                skipped += 1
+                msg = (
+                    f"Advisory: '{ref.image}' in {ref.context} uses a fallback registry instead of "
+                    f"dhi.io/cgr.dev. Approved exception: {fallback_reason}"
+                )
+                ET.SubElement(tc, "skipped", type="approved-fallback", message=msg)
+                sarif_results.append(
+                    {
+                        "ruleId": "TRUSTED-REG-002",
+                        "level": "warning",
+                        "message": {"text": msg},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": ref.source_file},
+                                    "region": {"startLine": ref.line},
+                                }
+                            }
+                        ],
+                    }
+                )
+            else:
+                untrusted_count += 1
+                msg = (
+                    f"Untrusted image '{ref.image}' in {ref.context} ({ref.source_file}:{ref.line}). "
+                    f"Must use a hardened registry ({', '.join(trusted)}) or be explicitly documented "
+                    f"in compliance/trusted-registries.yaml."
+                )
+                add_failure(tc, "TRUSTED-REG-001", "untrusted-registry", msg, ref.source_file, ref.line)
+
+        if ref.is_ci_job:
+            pin_tc = ET.SubElement(
+                testsuite,
+                "testcase",
+                classname=ref.source_file,
+                name=f"[CI-PIN-001] {ref.context} @sha256 digest pin",
+            )
+            if not DIGEST_RE.search(ref.image):
+                msg = (
+                    f"Unpinned CI container image '{ref.image}' in {ref.context} "
+                    f"({ref.source_file}:{ref.line}). Every CI image/service must end with @sha256:<64-hex>."
+                )
+                add_failure(pin_tc, "CI-PIN-001", "unpinned-ci-image", msg, ref.source_file, ref.line)
+
+    for job in real_jobs:
+        effective_isolated = job.inherit_variables_false or any(
+            anchors[a].inherit_variables_false for a in job.merged_anchors if a in anchors
+        )
+
+        if job.stage in STATIC_STAGES:
+            for ref in job.images:
+                if not any(ref.image.startswith(prefix) for prefix in trusted):
+                    iso_tc = ET.SubElement(
+                        testsuite,
+                        "testcase",
+                        classname=ci_path.name,
+                        name=f"[CI-ISOLATE-001] job:{job.name} inherit:variables:false",
+                    )
+                    if not effective_isolated:
+                        msg = (
+                            f"Static job '{job.name}' (stage '{job.stage}') uses external fallback image "
+                            f"'{ref.image}' without `inherit: variables: false` ({ci_path.name}:{job.line})."
+                        )
+                        add_failure(iso_tc, "CI-ISOLATE-001", "missing-variable-isolation", msg, ci_path.name, job.line)
+
+        commands = coalesce_continuations(job.script_lines)
+        pipe_tc = ET.SubElement(
+            testsuite,
+            "testcase",
+            classname=ci_path.name,
+            name=f"[CI-SCRIPT-001] job:{job.name} no-remote-pipe-to-shell",
+        )
+        for cmd_line, cmd in commands:
+            if PIPE_TO_SHELL_RE.search(cmd):
+                msg = (
+                    f"Job '{job.name}' pipes remote download directly into a shell/interpreter "
+                    f"({ci_path.name}:{cmd_line}): {cmd}"
+                )
+                add_failure(pipe_tc, "CI-SCRIPT-001", "remote-pipe-to-shell", msg, ci_path.name, cmd_line)
+
+        pip_cmds = [(ln, c) for ln, c in commands if PIP_INSTALL_RE.search(c)]
+        if pip_cmds:
+            pip_tc = ET.SubElement(
+                testsuite,
+                "testcase",
+                classname=ci_path.name,
+                name=f"[CI-SCRIPT-002] job:{job.name} hash-verified-pip-install",
+            )
+            for cmd_line, cmd in pip_cmds:
+                has_hashes = "--require-hashes" in cmd
+                is_local_editable = "--no-deps" in cmd and ("-e ." in cmd or "--editable ." in cmd)
+                if not (has_hashes or is_local_editable):
+                    msg = (
+                        f"Job '{job.name}' runs `pip install` without `--require-hashes` "
+                        f"({ci_path.name}:{cmd_line}): {cmd}"
+                    )
+                    add_failure(pip_tc, "CI-SCRIPT-002", "unhashed-pip-install", msg, ci_path.name, cmd_line)
+
+    total_tests = len(testsuite.findall("testcase"))
+    testsuite.set("tests", str(total_tests))
     testsuite.set("failures", str(failures))
     testsuite.set("skipped", str(skipped))
     testsuite.set("errors", "0")
@@ -184,25 +467,8 @@ def evaluate(
             {
                 "tool": {
                     "driver": {
-                        "name": "trusted-registry-compliance",
-                        "rules": [
-                            {
-                                "id": "TRUSTED-REG-001",
-                                "name": "UntrustedContainerRegistry",
-                                "shortDescription": {
-                                    "text": "Container image does not originate from a trusted hardened registry (dhi.io or cgr.dev)."
-                                },
-                                "defaultConfiguration": {"level": "error"},
-                            },
-                            {
-                                "id": "TRUSTED-REG-002",
-                                "name": "ApprovedFallbackContainerRegistry",
-                                "shortDescription": {
-                                    "text": "Container image uses an approved fallback registry pending a free dhi.io or cgr.dev equivalent."
-                                },
-                                "defaultConfiguration": {"level": "warning"},
-                            },
-                        ],
+                        "name": "ci-pipeline-and-registry-compliance",
+                        "rules": SARIF_RULES,
                     }
                 },
                 "results": sarif_results,
@@ -212,23 +478,19 @@ def evaluate(
     sarif_out.parent.mkdir(parents=True, exist_ok=True)
     sarif_out.write_text(json.dumps(sarif, indent=2) + "\n", encoding="utf-8")
 
-    passed = total - failures - skipped
     print(
-        f"[trusted-registries] Checked {total} image(s): "
-        f"{passed} hardened (dhi.io/cgr.dev), {skipped} approved fallback(s), {failures} untrusted"
+        f"[ci-compliance] Checked {len(all_refs)} image(s) ({hardened_count} hardened, "
+        f"{fallback_count} approved fallback, {untrusted_count} untrusted) and {len(real_jobs)} CI job(s): "
+        f"{failures} blocking failure(s)"
     )
     return 1 if failures > 0 else 0
 
 
 def main() -> int:
     root = Path(".")
-    policy_path = root / "compliance" / "trusted-registries.yaml"
     junit_out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "reports" / "trusted-registries-junit.xml"
     sarif_out = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "reports" / "trusted-registries.sarif"
-
-    trusted, fallbacks = load_policy(policy_path)
-    refs = scan_gitlab_ci(root / ".gitlab-ci.yml")
-    return evaluate(refs, trusted, fallbacks, junit_out, sarif_out)
+    return run_compliance_check(root, junit_out, sarif_out)
 
 
 if __name__ == "__main__":

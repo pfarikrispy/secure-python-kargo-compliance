@@ -21,7 +21,7 @@ import os
 import re
 import sys
 import uuid
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405 # serializes outgoing JUnit XML only; never parses XML
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path

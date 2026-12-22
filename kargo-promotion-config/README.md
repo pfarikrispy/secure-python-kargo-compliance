@@ -23,18 +23,18 @@ Every promotion task begins with a tag-filtered **`verify-ci-passed` HTTP gate**
 
 ## GitLab CI Pipeline (`.gitlab-ci.yml`)
 
-All CI job images are pinned to verified `@sha256:...` digests (kept updated via `renovate.json`), prioritizing `cgr.dev` / `dhi.io` hardened images. Every static read-only job enforces **`inherit: { variables: false }`**, pairs **two independent scanner opinions** for Kubernetes/Kargo IaC (`Checkov` + `Trivy misconfig`) and secrets (`Gitleaks` + `Trivy secret`), and publishes all scan results as GitLab CI artifacts (`when: always`) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
+All CI job images are pinned to verified `@sha256:...` digests (kept updated via `renovate.json`), prioritizing `cgr.dev` / `dhi.io` hardened images. Every static read-only job enforces **`inherit: { variables: false }`**, pairs **two independent scanner opinions** across Kubernetes/Kargo IaC (`Checkov` + `Trivy misconfig`), Python helper-script SAST (`Bandit` + `Ruff`), secrets (`Gitleaks` + `Trivy secret`), and `.gitlab-ci.yml` compliance (`Checkov gitlab_ci` + `ci:pipeline-compliance`), and publishes all scan results as GitLab CI artifacts (`when: always`) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
 
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
 | `lint` | `lint:kustomize` | `cgr.dev/chainguard/kubectl:latest-dev@sha256:...` | Validates `kubectl kustomize .` across all Kargo resources |
-| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | **IaC Opinion #1**: scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
+| `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(fallback)* | **IaC Opinion #1 + GitLab CI Opinion #1**: scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
 | `security` | `security:trivy-fs` | `docker.io/aquasec/trivy:0.77.0@sha256:...` *(fallback)* | **IaC Opinion #2 + Secrets Opinion #2**: scans Kubernetes/Kargo YAML & working tree (`--scanners misconfig,secret`) → `trivy-fs.{sarif,-junit.xml}` |
-| `security` | `sast:opengrep` | `docker.io/wollomatic/opengrep:latest@sha256:...` *(fallback)* | OSS SAST scan on YAML & CI → `opengrep.{sarif,-junit.xml}` |
+| `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked `bandit==1.9.4` AST scan on `scripts/` (`requirements-dev.lock`) → `bandit.{sarif,-junit.xml}` |
+| `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `scripts/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `docker.io/zricethezav/gitleaks:v8.30.1@sha256:...` *(fallback)* | **Secrets Opinion #1**: scans full Git commit history (`GIT_DEPTH: 0`) → `gitleaks.{sarif,-junit.xml}` |
 | `security` | `security:crypto-cbom` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Audits weak TLS/keys/ciphers/hashes & generates CycloneDX 1.6 CBOM → `cbom.cdx.json`, `crypto-audit.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:glsec` | `ghcr.io/glsec/glsec:latest@sha256:...` *(fallback)* | Static security scan of `.gitlab-ci.yml` (`.glsec.yml`) → `glsec.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:gitlab-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `scripts/check_trusted_registries.py` (zero unpinned runtime `pip install`) → `trusted-registries.{sarif,-junit.xml}` |
+| `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, and safe `script:` rules (`scripts/check_trusted_registries.py`) → `trusted-registries.{sarif,-junit.xml}` |
 
 ## Governance (`CODEOWNERS` & Renovate)
 
@@ -57,6 +57,8 @@ kubectl apply -k .
 kubectl kustomize . >/dev/null
 checkov -f .gitlab-ci.yml --framework gitlab_ci
 trivy fs --scanners misconfig,secret --severity HIGH,CRITICAL --skip-files credentials/secrets.example.yaml .
+bandit -r scripts
+ruff check --target-version py313 --select S,B,F,E9 scripts
 python3.13 scripts/check_trusted_registries.py
 python3.13 scripts/generate_cbom_and_audit.py
 ```
