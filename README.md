@@ -28,8 +28,9 @@ All CI job images are pinned to verified `@sha256:...` digests (kept updated via
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
 | `lint` | `lint:kustomize` | `cgr.dev/chainguard/kubectl:latest-dev@sha256:...` | Validates `kubectl kustomize .` across all Kargo resources |
+| `lint` | `lint:uv-lock` | `dhi.io/uv:0.14.0-debian13-dev@sha256:...` | Verifies zero drift between `uv.lock` and exported SHA-256 `requirements-dev.lock` (`uv export --frozen`) |
 | `security` | `iac:checkov` | `docker.io/bridgecrew/checkov:3.4.15@sha256:...` *(sole fallback)* | **IaC Opinion #1 + GitLab CI Opinion #1**: scans Kubernetes/Kargo manifests, Kustomize, and GitLab CI (`.checkov.yaml`) → `checkov.{sarif,-junit.xml}` |
-| `security` | `security:trivy-fs` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | **IaC Opinion #2 + Secrets Opinion #2**: scans Kubernetes/Kargo YAML & working tree (`--scanners misconfig,secret`) → `trivy-fs.{sarif,-junit.xml}` |
+| `security` | `security:trivy-fs` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | **IaC Opinion #2 + Secrets Opinion #2 + `uv.lock` SCA/Licenses**: scans Kubernetes/Kargo YAML & `uv.lock` (`--scanners vuln,misconfig,secret,license`) → `trivy-fs.{sarif,-junit.xml}` |
 | `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked `bandit==1.9.4` AST scan on `scripts/` (`requirements-dev.lock`) → `bandit.{sarif,-junit.xml}` |
 | `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `scripts/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `dhi.io/gitleaks:8.30.1-debian13-dev@sha256:...` | **Secrets Opinion #1**: scans full Git commit history (`GIT_DEPTH: 0`) → `gitleaks.{sarif,-junit.xml}` |
@@ -56,7 +57,7 @@ kubectl apply -k .
 ```bash
 kubectl kustomize . >/dev/null
 checkov -f .gitlab-ci.yml --framework gitlab_ci
-trivy fs --scanners misconfig,secret --severity HIGH,CRITICAL --skip-files credentials/secrets.example.yaml .
+trivy fs --scanners vuln,misconfig,secret,license --severity HIGH,CRITICAL --skip-files credentials/secrets.example.yaml .
 bandit -r scripts
 ruff check --target-version py313 --select S,B,F,E9 scripts
 python3.13 scripts/check_trusted_registries.py

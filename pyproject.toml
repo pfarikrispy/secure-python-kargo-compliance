@@ -1,6 +1,6 @@
 [project]
 name = "kargo-promotion-config"
-version = "3.9.0"
+version = "4.0.0"
 description = "Akuity Kargo promotion pipeline configuration and Python compliance scripts"
 requires-python = ">=3.13,<3.14"
 dependencies = []
