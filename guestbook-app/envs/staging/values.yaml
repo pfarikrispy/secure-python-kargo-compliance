@@ -20,10 +20,8 @@ ingress:
   enabled: true
   className: nginx
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-staging
-    cert-manager.io/private-key-algorithm: ECDSA
-    cert-manager.io/private-key-size: "384"
-    cert-manager.io/private-key-rotation-policy: Always
+    # TLS Certificate is managed exclusively by templates/certificate.yaml (tls.certManager below)
+    # to avoid cert-manager ingress-shim conflicts over the same Secret.
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
   hosts:

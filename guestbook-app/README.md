@@ -48,9 +48,9 @@ GUESTBOOK_ENV=dev guestbook
 - **Runtime**: `cgr.dev/chainguard/python@sha256:b91f343e...` (`latest`, Python 3.13 — non-root UID `65532`, no shell or package manager, Python-native `HEALTHCHECK`)
 
 ```bash
-docker build -t registry.gitlab.com/example-group/guestbook-app:v3.8.0 .
+docker build -t registry.gitlab.com/example-group/guestbook-app:v3.9.0 .
 docker run --rm -p 8080:8080 -e GUESTBOOK_DB_PATH=/tmp/guestbook.db \
-  registry.gitlab.com/example-group/guestbook-app:v3.8.0
+  registry.gitlab.com/example-group/guestbook-app:v3.9.0
 ```
 
 ## Hardened Helm Chart (`charts/guestbook/`)
@@ -61,7 +61,7 @@ Enforces CKAD, Checkov, and Trivy `misconfig` security controls (**0 skipped che
 - `automountServiceAccountToken: false` on both `ServiceAccount` and Pod spec
 - `image.pullPolicy: Always`, immutable `image.digest` pinning, explicit non-`default` namespaces (`guestbook-{dev,staging,prod}`), and `/healthz` probes
 - `NetworkPolicy` (default-deny ingress/egress; Ingress controller → `8080` and kube-system DNS `53`), `PodDisruptionBudget` (`maxUnavailable: 1`), `topologySpreadConstraints`, and create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`)
-- **PQC & Stronger Encryption**: Crypto-agile `cert-manager` **ECDSA P-384** `Certificate` (`templates/certificate.yaml`, `rotationPolicy: Always`), reference **TLS 1.3 + `X25519MLKEM768`** `ingress-nginx` ConfigMap (`compliance/ingress-nginx-pqc-configmap.yaml`), PQC migration policy (`compliance/pqc-policy.md`), and CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`)
+- **PQC & Stronger Encryption**: Crypto-agile `cert-manager` **ECDSA P-384** `Certificate` (`templates/certificate.yaml`, `rotationPolicy: Always`, sole certificate owner with no conflicting `cert-manager.io/*` Ingress annotations), reference **TLS 1.3 + `X25519MLKEM768`** `ingress-nginx` ConfigMap (`compliance/ingress-nginx-pqc-configmap.yaml`), PQC migration policy (`compliance/pqc-policy.md`), and CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`)
 - Admission-time Cosign signature, CycloneDX SBOM, and SLSA v1.0 Provenance enforcement policy in `compliance/kyverno-verify-images.yaml`
 
 ```bash
