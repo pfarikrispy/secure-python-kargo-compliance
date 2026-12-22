@@ -36,6 +36,17 @@ lint:kustomize:
   script:
     - kubectl kustomize . >/dev/null
 
+# 1b. Verify uv.lock integrity and zero drift against exported SHA-256 requirements-dev.lock (DHI hardened uv)
+lint:uv-lock:
+  stage: lint
+  image:
+    name: dhi.io/uv:0.14.0-debian13-dev@sha256:05d3c44c62da4758e33dfdc343bc9868fe8ac5fa2962f80f09f33256d4348ac7
+    entrypoint: [""]
+  <<: *isolated_default_job
+  script:
+    - uv export --frozen --extra dev --no-emit-project --no-header --format requirements-txt -o /tmp/requirements-dev.lock
+    - diff -u requirements-dev.lock /tmp/requirements-dev.lock
+
 # 2a. IaC Opinion #1 + GitLab CI Opinion #1: Checkov (Kubernetes/Kargo, Kustomize, GitLab CI)
 #     Fallback to docker.io (digest-pinned): no free equivalent in dhi.io or cgr.dev
 iac:checkov:
@@ -73,7 +84,7 @@ security:trivy-fs:
     - |
       set +e
       trivy fs \
-        --scanners misconfig,secret \
+        --scanners vuln,misconfig,secret,license \
         --severity HIGH,CRITICAL \
         --skip-dirs "${REPORTS_DIR}" \
         --skip-files credentials/secrets.example.yaml \
@@ -81,7 +92,7 @@ security:trivy-fs:
         --output "${REPORTS_DIR}/trivy-fs.sarif" \
         .
       trivy fs \
-        --scanners misconfig,secret \
+        --scanners vuln,misconfig,secret,license \
         --severity HIGH,CRITICAL \
         --skip-dirs "${REPORTS_DIR}" \
         --skip-files credentials/secrets.example.yaml \

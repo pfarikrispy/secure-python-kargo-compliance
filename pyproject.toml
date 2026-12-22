@@ -1,0 +1,19 @@
+[project]
+name = "kargo-promotion-config"
+version = "3.9.0"
+description = "Akuity Kargo promotion pipeline configuration and Python compliance scripts"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "bandit==1.9.4",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["S", "B", "F", "E9"]
