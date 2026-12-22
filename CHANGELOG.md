@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-22
+
+### Architectural Explainer: Stage 5 Consolidation — Native Kargo HTTP Verification (Zero Argo Rollouts CRDs)
+
+To avoid installing an extra Kubernetes controller and CRD suite (`argoproj.io/v1alpha1` Argo Rollouts) solely for HTTP `/healthz` and `/api/entries` checks, we migrated all post-deployment verification steps directly into Kargo's native `http` promotion steps inside `promote-helm-direct` and `promote-helm-via-mr`. Production release notifications (`notify-release`) now execute only after `/version`, `/healthz`, and `/api/entries` all succeed.
+
+### Added
+- Native Kargo `http` verification steps (`verify-healthz` in `promote-helm-direct.yaml`; `verify-healthz` and `verify-api-entries` in `promote-helm-via-mr.yaml`).
+
+### Changed
+- Removed `spec.verification` blocks from `stages/{dev,staging,prod}.yaml` and updated `kustomization.yaml`, `.gitlab/CODEOWNERS`, and `README.md`.
+
+### Removed
+- `verification/vm-health-check.yaml`, `verification/vm-smoke-test.yaml`, and `verification/vm-prod-verification.yaml` (`argoproj.io/v1alpha1` `AnalysisTemplate` CRDs).
+
 ## [3.8.0] - 2026-12-22
 
 ### Changed

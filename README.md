@@ -6,20 +6,20 @@ This repository holds the **Akuity Kargo** (`kargo.akuity.io/v1alpha1`) promotio
 
 ```mermaid
 flowchart LR
-    W["Warehouse<br/>GitLab SemVer tag +<br/>GitLab Registry hardened image"] -->|Auto-promote| D["Stage: dev<br/>verify-ci-passed -> Direct commit (tag + digest)<br/>GitLab Pipeline Trigger -> Helm upgrade<br/>Verify /healthz"]
-    D -->|Verified Freight| S["Stage: staging<br/>verify-ci-passed -> GitLab MR (tag + digest)<br/>Wait MR merge -> Helm upgrade<br/>Verify /healthz & /api/entries"]
-    S -->|Verified Freight| P["Stage: prod<br/>verify-ci-passed -> Approval MR (tag + digest)<br/>Wait MR merge -> Helm upgrade<br/>Notify + 5m soak verification"]
+    W["Warehouse<br/>GitLab SemVer tag +<br/>GitLab Registry hardened image"] -->|Auto-promote| D["Stage: dev<br/>verify-ci-passed -> Direct commit (tag + digest)<br/>GitLab Pipeline Trigger -> Helm upgrade<br/>Native HTTP /version + /healthz"]
+    D -->|Verified Freight| S["Stage: staging<br/>verify-ci-passed -> GitLab MR (tag + digest)<br/>Wait MR merge -> Helm upgrade<br/>Native HTTP /version + /healthz + /api/entries"]
+    S -->|Verified Freight| P["Stage: prod<br/>verify-ci-passed -> Approval MR (tag + digest)<br/>Wait MR merge -> Helm upgrade<br/>Native HTTP /version + /healthz + /api/entries -> Notify"]
 ```
 
 ## What Happens in Each Promotion Stage
 
 Every promotion task begins with a tag-filtered **`verify-ci-passed` HTTP gate** querying GitLab's Pipelines API (`GET /api/v4/projects/<id>/pipelines?sha=<commit>&ref=<tag>&status=success`) to guarantee the full tag + upstream base-image verification + Trivy + `pip-audit` + compliance + Cosign/SLSA release pipeline succeeded before mutating Git or deploying. Each promotion updates **both `image.tag` and immutable `image.digest`** in `envs/<env>/values.yaml`, and the triggered GitLab deploy pipeline verifies Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance for both the container image and the OCI Helm chart (`verify:pre-deploy`) prior to `helm upgrade`.
 
-| Stage | Freight Source | GitLab Strategy (Folder on `main`) | Helm Rollout | Post-Promotion Verification |
+| Stage | Freight Source | GitLab Strategy (Folder on `main`) | Helm Rollout | Native Kargo HTTP Verification (No Argo Rollouts CRDs) |
 | :--- | :--- | :--- | :--- | :--- |
-| **`dev`** | `Warehouse` (`direct: true`, auto-promoted) | Direct commit to `envs/dev/values.yaml` (`tag` + `digest`) via `promote-helm-direct` | Triggers GitLab CI `deploy:helm` (`helm upgrade --install --atomic`), polls `/version` | `vm-health-check` (3x `/healthz`) |
-| **`staging`** | Upstream `dev` stage | Generated branch + **GitLab MR** (`provider: gitlab`) updating `envs/staging/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version` | `vm-smoke-test` (`/healthz` + `/api/entries`) |
-| **`prod`** | Upstream `staging` stage | Generated branch + approval-gated **GitLab MR** (`change-approval-required`) updating `envs/prod/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm`, polls `/version`, posts release webhook | `vm-prod-verification` (5-minute `/healthz` soak + `/api/entries`) |
+| **`dev`** | `Warehouse` (`direct: true`, auto-promoted) | Direct commit to `envs/dev/values.yaml` (`tag` + `digest`) via `promote-helm-direct` | Triggers GitLab CI `deploy:helm` (`helm upgrade --install --atomic`) | Polls `/version` (`10m`) + `/healthz` (`2m`) |
+| **`staging`** | Upstream `dev` stage | Generated branch + **GitLab MR** (`provider: gitlab`) updating `envs/staging/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm` | Polls `/version` (`15m`) + `/healthz` (`5m`) + `/api/entries` (`2m`) |
+| **`prod`** | Upstream `staging` stage | Generated branch + approval-gated **GitLab MR** (`change-approval-required`) updating `envs/prod/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm`, posts release webhook after checks pass | Polls `/version` (`15m`) + `/healthz` (`5m`) + `/api/entries` (`2m`) |
 
 ## GitLab CI Pipeline (`.gitlab-ci.yml`)
 
@@ -38,7 +38,7 @@ All CI job images are pinned to verified `@sha256:...` digests (kept updated via
 
 ## Governance (`CODEOWNERS` & Renovate)
 
-- `.gitlab/CODEOWNERS` is pre-filled with sections for Kargo Production & Promotion Governance, Verification & Credentials, and CI/CD & Compliance — **currently commented out** until branch protection is enabled.
+- `.gitlab/CODEOWNERS` is pre-filled with sections for Kargo Production & Promotion Governance, Credentials, and CI/CD & Compliance — **currently commented out** until branch protection is enabled.
 - `renovate.json` enables automated `@sha256` digest pinning for `.gitlab-ci.yml`.
 
 ## Applying to a Kargo Control Plane
