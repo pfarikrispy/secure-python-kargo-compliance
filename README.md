@@ -2,13 +2,13 @@
 
 This workspace contains two Git repositories demonstrating how **Akuity Kargo** controls the promotion lifecycle of a Python 3.13 Guestbook application on **GitLab**, using **folder-based environment separation** (`envs/dev`, `envs/staging`, `envs/prod` on `main`).
 
-The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v3.9.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, atomic sign-then-tag keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, native Kargo HTTP verification (zero Argo Rollouts CRDs), Kyverno admission enforcement, and isolated CI execution (with **27 of 29** container image references running on hardened `cgr.dev` / `dhi.io` images).
+The project evolved from a cloud-VM deployment (`v1.0.0`, preserved in Git tag history) into a streamlined, CKAD-ready, PQC-prepared, supply-chain-hardened container & Helm workflow (`v4.0.0`) enforcing a **two-scanner defense-in-depth** security architecture across IaC/Dockerfile checks, offline Python SAST (`Bandit` + `Ruff`), Python SCA (`Trivy` on `uv.lock` + `pip-audit`), secret detection (`Gitleaks` + `Trivy`), `.gitlab-ci.yml` supply-chain compliance (`Checkov` + stdlib pipeline policy), upstream base-image Cosign + offline SPDX SBOM verification, CycloneDX 1.6 CBOM generation, atomic sign-then-tag keyless Cosign signing + signed CycloneDX SBOM + SLSA v1.0 Provenance attestations for both container images and OCI Helm charts, native Kargo HTTP verification (zero Argo Rollouts CRDs), Kyverno admission enforcement, and isolated CI execution (with **29 of 31** container image references running on hardened `cgr.dev` / `dhi.io` images).
 
 ## Repositories
 
 1. [`guestbook-app/`](./guestbook-app/) — **Application, Hardened Container, Helm Chart & CI**
    - **Python 3.13 / Flask** Guestbook app (`app/main.py`) with `/`, `/api/entries`, `/healthz`, `/version`, security HTTP headers (`CSP`, `HSTS preload`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`), Werkzeug `ProxyFix` enforcing `Secure` CSRF double-submit cookies behind TLS Ingress, `16 KiB` body cap, and sliding-window rate limiting (`429` + `Retry-After`).
-   - **Pinned & Hash-Locked Dependencies**: exact pins in `pyproject.toml`, multi-platform SHA-256 lockfiles (`requirements.lock`, `requirements-dev.lock`), and PEP 751 lockfiles (`pylock.toml`, `pylock.dev.toml`), audited independently by **Trivy** and hash-locked **`pip-audit`** (PyPA Advisory DB).
+   - **Pinned & Hash-Locked Dependencies (`uv`)**: exact pins in `pyproject.toml`, cross-platform SHA-256 `uv.lock`, and `uv export --frozen` hash-locked `requirements.lock` / `requirements-dev.lock` (verified by `lint:uv-lock` on `dhi.io/uv`), audited independently by **Trivy** (native `uv.lock` SCA) and hash-locked **`pip-audit`** (PyPA Advisory DB).
    - **Hardened Container Image & OCI Helm Chart**: multi-stage `Dockerfile` (`cgr.dev/chainguard/python@sha256:...`, non-root UID `65532`, no shell, Python-native `HEALTHCHECK`) with upstream Cosign + offline SPDX SBOM vulnerability verification (`trivy sbom`) before build; keyless-signed via Cosign + GitLab OIDC with signed CycloneDX SBOM bundle, SLSA v1.0 Provenance attestation (`https://slsa.dev/provenance/v1`), signed OCI Helm chart (`oci://<registry>/charts/guestbook`), pre-deploy Cosign verification, and Kyverno admission policy (`compliance/kyverno-verify-images.yaml`).
    - **Hardened Helm Chart & PQC Readiness** (`charts/guestbook/`): `replicaCount: 1` across all environments with create-before-destroy rolling updates (`maxSurge: 1`, `maxUnavailable: 0`), `NetworkPolicy` (default-deny ingress/egress), `PodDisruptionBudget`, `topologySpreadConstraints`, crypto-agile `cert-manager` **ECDSA P-384** `Certificate` (`rotationPolicy: Always`), reference **TLS 1.3 + `X25519MLKEM768`** `ingress-nginx` ConfigMap (`compliance/ingress-nginx-pqc-configmap.yaml`), PQC policy (`compliance/pqc-policy.md`), CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`), `runAsNonRoot`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `automountServiceAccountToken: false`, `image.pullPolicy: Always`, digest pinning (`image.digest`), and non-`default` namespaces.
    - **Governance & CI Variable Isolation**: static read-only CI scan jobs enforce `inherit: { variables: false }`, paired with pre-filled commented-out `.gitlab/CODEOWNERS` and `renovate.json` (`pinDigests: true`).
@@ -23,17 +23,18 @@ The project evolved from a cloud-VM deployment (`v1.0.0`) into a CKAD-ready, PQC
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v3.9.0 to GitLab)"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v4.0.0 to GitLab)"])
 
     subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
         DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
         HLINT["lint:helm\nLint & template dev/staging/prod"]
+        UVLOCK["lint:uv-lock (dhi.io/uv)\nVerify uv.lock == requirements*.lock"]
     end
 
     subgraph CI_SEC["2. Two-Opinion Security & Upstream Verification Stage (Isolated Vars, JUnit + SARIF)"]
         UPCOS["verify:base-images\nCosign verify Chainguard FROM\n+ extract verified amd64 SPDX DSSE SBOM"]
         UPSBOM["scan:base-image-sbom\nOffline trivy sbom CVE scan\non verified SPDX DSSE attestations"]
-        CHKV["iac:checkov (IaC/Dockerfile #1 + CI #1)\nDockerfile, Helm, Ansible, GitLab CI (0 skips)"]
+        CHKV["iac:checkov (IaC/Dockerfile #1 + CI #1)\nDockerfile, Helm, GitLab CI (0 skips)"]
         TRIVYFS["security:trivy-fs\nIaC/Dockerfile #2 + Secrets #2\n+ Python SCA #1 + OSS Licenses"]
         PIPAUD["sca:pip-audit (Python SCA #2)\nHash-locked pip-audit vs PyPA DB"]
         BANDIT["sast:bandit (Python SAST #1)\nHash-locked PyCQA AST scanner"]
@@ -78,7 +79,7 @@ flowchart TD
         VERIFY["Kargo Native HTTP Verification\n/version + /healthz + /api/entries checks\ninside PromotionTask (zero Argo Rollouts CRDs)"]
     end
 
-    DEV --> DFDIG & HLINT
+    DEV --> DFDIG & HLINT & UVLOCK
     DEV --> UPCOS & CHKV & TRIVYFS & PIPAUD & BANDIT & RUFF & GLEAK & CBOM
     DEV --> PYT
 
@@ -116,9 +117,10 @@ All CI checks publish results as GitLab CI artifacts (`when: always`) in **both 
 | :--- | :--- | :---: | :---: | :--- |
 | **Dockerfile Digest Check** | Enforces `@sha256:` pinning on all `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` `FROM` lines | Yes | — | JUnit + SARIF |
 | **Helm Lint / Template** | Chart syntax & rendering across `envs/{dev,staging,prod}` | Yes | — | CLI |
+| **`uv` Lockfile Verification (`dhi.io/uv`)** | Enforces zero drift between `uv.lock` and exported SHA-256 `requirements*.lock` | Yes | Yes | CLI |
 | **Kustomize Build** | Kargo manifest validation (`cgr.dev/chainguard/kubectl`) | — | Yes | CLI |
 | **Checkov (IaC/Dockerfile #1 + CI #1)** | IaC, Dockerfile & `.gitlab-ci.yml` security (0 skips; includes `CKV_K8S_43` digest pinning & `gitlab_ci`) | Yes | Yes | JUnit + SARIF |
-| **Trivy FS (IaC/Dockerfile #2 + Secrets #2 + SCA #1 + Licenses)** | Multi-scanner check (`vuln,misconfig,secret,license` in app; `misconfig,secret` in Kargo) | Yes | Yes | JUnit + SARIF |
+| **Trivy FS (IaC/Dockerfile #2 + Secrets #2 + SCA #1 + Licenses)** | Multi-scanner check (`vuln,misconfig,secret,license`, native `uv.lock` SCA) | Yes | Yes | JUnit + SARIF |
 | **`pip-audit` (Python SCA #2)** | Hash-validating Python SCA against PyPA Advisory DB (`requirements*.lock`) | Yes | — | JUnit + SARIF |
 | **Bandit (Python SAST #1)** | Hash-locked PyCQA Python AST security scanner (`app/`, `scripts/`) | Yes | Yes | JUnit + SARIF |
 | **Ruff (Python SAST #2)** | Hash-locked Rust Python security/bug linter (`S`, `B`, `F`, `E9` rules) | Yes | Yes | JUnit + SARIF |
@@ -138,11 +140,12 @@ Organized by functional group and sorted alphabetically within each group:
 | Tool / Application | Purpose |
 | :--- | :--- |
 | **Flask** | Lightweight Python web framework powering the Guestbook UI, JSON API (`/api/entries`), `/healthz`, `/version`, security headers, `ProxyFix` Secure CSRF protection, and rate limiting. |
-| **Gunicorn** | Production WSGI HTTP server (`27.0.1`) running `app.main:create_app()` inside the hardened container (and via `systemd` in the legacy VM setup). |
+| **Gunicorn** | Production WSGI HTTP server (`27.0.1`) running `app.main:create_app()` inside the hardened container. |
 | **Pytest** | Python test runner (`9.0.3`) executing unit tests for app endpoints, security headers, CSRF, rate limiting, Dockerfile digest checks, `pip-audit` reporting, CBOM auditing, and SLSA provenance generation (outputs JUnit XML + SARIF). |
-| **Python 3.13** (`pip` / `pip lock`) | Core application runtime and package manager used to generate PEP 751 lockfiles (`pylock*.toml`) and enforce `--no-deps --require-hashes` installs. |
-| **PyYAML** | Parses folder-based environment configuration and release files (`envs/<env>/*.yaml`). |
+| **Python 3.13** | Core application runtime (`cgr.dev/chainguard/python`) executing `app/main.py` and stdlib compliance scripts. |
+| **PyYAML** | Parses folder-based environment configuration (`envs/<env>/values.yaml`). |
 | **SQLite** | Embedded database storing Guestbook entries (backed by `emptyDir` in `dev` and PVC in `staging`/`prod`). |
+| **`uv`** (`dhi.io/uv`) | Fast Rust Python package & lockfile manager (`0.14.0`) generating cross-platform SHA-256 `uv.lock`, exporting `requirements*.lock` (`--frozen`), and verifying lockfile integrity in CI (`lint:uv-lock`). |
 
 ### Container Build, Hardening & Registry
 | Tool / Application | Purpose |
@@ -150,7 +153,7 @@ Organized by functional group and sorted alphabetically within each group:
 | **BuildKit** (`dhi.io/buildkit`) | Daemonless, rootless OCI container image builder (`dhi.io/buildkit:0.35.2-debian13-dev`, `buildctl-daemonless.sh`) used inside GitLab CI (`build:distroless-image`) with registry build caching and `--metadata-file` digest export. |
 | **Chainguard Images** (`cgr.dev`) | Public, hardened, zero-CVE, non-root (`UID 65532`) base and CI tooling images (`python`, `helm`, `kubectl`, `cosign`), signed keyless via Sigstore. |
 | **Docker / BuildKit** | Local container build and runtime engine for building and testing the multi-stage `Dockerfile`. |
-| **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (SLSA L3 provenance, SBOM, VEX) powering `dhi.io/buildkit`, `dhi.io/trivy`, and `dhi.io/gitleaks` across CI (requires `DOCKER_AUTH_CONFIG` on GitLab Runners). |
+| **Docker Hardened Images** (`dhi.io`) | Free Apache 2.0 hardened container catalog (SLSA L3 provenance, SBOM, VEX) powering `dhi.io/buildkit`, `dhi.io/trivy`, `dhi.io/gitleaks`, and `dhi.io/uv` across CI (requires `DOCKER_AUTH_CONFIG` on GitLab Runners). |
 | **GitLab Container Registry** | Hosts candidate SHA images, buildcache layers, promoted SemVer container images, OCI Helm charts, and Cosign signatures/attestations. |
 
 ### CI/CD, Source Control & Automation
@@ -178,7 +181,7 @@ Organized by functional group and sorted alphabetically within each group:
 | Tool / Application | Purpose |
 | :--- | :--- |
 | **Bandit** | Hash-locked PyCQA Python AST SAST engine (`1.9.4`) running offline on Chainguard Python (`sast:bandit`) as Python SAST Opinion #1 (`scripts/bandit_to_reports.py` → JUnit + SARIF). |
-| **Checkov** | Primary IaC, Dockerfile & `.gitlab-ci.yml` security scanner covering `Dockerfile`, Helm charts, Ansible, Kubernetes/Kargo manifests, and GitLab CI (`gitlab_ci`, 0 skips; outputs JUnit + SARIF). |
+| **Checkov** | Primary IaC, Dockerfile & `.gitlab-ci.yml` security scanner covering `Dockerfile`, Helm charts, Kubernetes/Kargo manifests, and GitLab CI (`gitlab_ci`, 0 skips; outputs JUnit + SARIF). |
 | **CI Pipeline Compliance (`check_trusted_registries.py`)** | Stdlib-only `.gitlab-ci.yml` & Dockerfile supply-chain compliance engine (`ci:pipeline-compliance`, CI Opinion #2 alongside Checkov `gitlab_ci`) enforcing trusted registries, `@sha256:` CI pinning, fallback `inherit: variables: false`, and safe `script:` rules (`no curl\|sh`, `--require-hashes` on `pip install`; outputs JUnit + SARIF). |
 | **Gitleaks** | Full-history Git secret scanner (`GIT_DEPTH: 0`) inspecting commit history for leaked tokens or credentials (outputs JUnit + SARIF). |
 | **`pip-audit`** | Hash-locked PyPA Python dependency vulnerability auditor (`2.10.1`, `--require-hashes --disable-pip --vulnerability-service pypi`) running on Chainguard Python as the 2nd independent Python SCA opinion alongside Trivy (`scripts/pip_audit_to_reports.py` → JUnit + SARIF). |
@@ -195,8 +198,4 @@ Organized by functional group and sorted alphabetically within each group:
 | **SLSA v1.0 Provenance** | Tamper-evident build provenance format (`https://slsa.dev/provenance/v1`) generated by `scripts/generate_slsa_provenance.py` + `RUNNER_GENERATE_ARTIFACTS_METADATA`, attested onto both container images and OCI Helm charts. |
 | **SPDX** | Upstream SBOM format (`https://spdx.dev/Document`) signed by Chainguard as DSSE attestations, verified in `verify:base-images`, and scanned offline by `trivy sbom`. |
 
-### Legacy Cloud VM Deployment (`v1.0.0` Reference)
-| Tool / Application | Purpose |
-| :--- | :--- |
-| **Ansible** | Configuration management playbook (`deploy/ansible/deploy.yml`) and host inventories (`envs/*/inventory.ini`) from the initial cloud-VM milestone. |
-| **systemd** | Linux service manager unit (`deploy/systemd/guestbook.service`) running Gunicorn on cloud compute instances in the `v1.0.0` architecture. |
+*(Legacy `v1.0.0` cloud-VM Ansible and `systemd` deployment assets were pruned from `main` in `v4.0.0` and remain preserved in the `v1.0.0` Git tag and [`guestbook-app/evolution.md`](./guestbook-app/evolution.md).)*
