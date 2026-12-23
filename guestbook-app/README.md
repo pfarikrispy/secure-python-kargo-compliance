@@ -83,7 +83,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `security` | `sast:bandit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #1**: hash-locked PyCQA `bandit==1.9.4` AST scan on `app/` & `scripts/` → `bandit.{sarif,-junit.xml}` |
 | `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `app/`, `scripts/`, `tests/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `security:trivy-fs` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | **IaC/Dockerfile Opinion #2 + Secrets Opinion #2 + Python SCA Opinion #1 + OSS Licenses** (`--scanners vuln,misconfig,secret,license`) → `trivy-fs.{sarif,-junit.xml}` |
-| `security` | `sca:pip-audit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SCA Opinion #2**: hash-locked `pip-audit==2.10.1` (`--require-hashes --disable-pip --vulnerability-service pypi`) on `requirements*.lock` → `pip-audit.{sarif,-junit.xml}` |
+| `security` | `sca:pip-audit` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SCA Opinion #2**: hash-locked `pip-audit==2.10.1` (`--require-hashes --disable-pip --vulnerability-service pypi`; `--vulnerability-service osv` documented inline) on `requirements*.lock` → `pip-audit.{sarif,-junit.xml}` |
+| `security` | `sca:euvd-advisory` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **EU NIS2/CRA Advisory**: stdlib-only ENISA EUVD & EU-KEV (`/api/exploitedvulnerabilities`) correlation (`scripts/check_euvd.py`) on `requirements.lock` → `euvd.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `dhi.io/gitleaks:8.30.1-debian13-dev@sha256:...` | **Secrets Opinion #1**: full Git commit history scan (`GIT_DEPTH: 0`, `--redact`) → `gitleaks.{sarif,-junit.xml}` |
 | `security` | `security:crypto-cbom` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Audits weak TLS/keys/ciphers/hashes & generates CycloneDX 1.6 CBOM → `cbom.cdx.json`, `crypto-audit.{sarif,-junit.xml}` |
 | `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
@@ -111,4 +112,5 @@ pip-audit --require-hashes --disable-pip --strict --vulnerability-service pypi -
 python3.13 scripts/check_dockerfile_digests.py
 python3.13 scripts/check_trusted_registries.py
 python3.13 scripts/generate_cbom_and_audit.py
+python3.13 scripts/check_euvd.py
 ```

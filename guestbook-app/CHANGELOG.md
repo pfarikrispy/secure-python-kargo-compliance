@@ -5,6 +5,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-23
+
+### Security & Multi-Database Vulnerability Intelligence (ENISA EUVD + OSV.dev)
+- **Added non-blocking ENISA EUVD Advisory CI Job (`sca:euvd-advisory`):** Complements Trivy (NVD + GHSA + Alpine/Chainguard/Wolfi + OSV/PyPA + CISA KEV) and hash-locked `pip-audit` (PyPA Advisory DB) with **ENISA's European Union Vulnerability Database** (`https://euvdservices.enisa.europa.eu/api/`) and its **EU-KEV** (`/api/exploitedvulnerabilities`) feed for NIS2/CRA `EUVD-*` advisory IDs and EPSS correlation.
+- **Zero Added Dependencies (`scripts/check_euvd.py`):** Uses only the Python standard library (`http.client.HTTPSConnection` pinned to `euvdservices.enisa.europa.eu`, avoiding `B310`/`S310`), filters substring product false positives via exact `enisaIdProduct[].product.name` matching and conservative upper-bound version comparison (`<`, `<=`, `before`, `prior to`, single fixed version), and emits both JUnit XML (`reports/euvd-junit.xml`) and SARIF 2.1.0 (`reports/euvd.sarif`).
+- **Documented `osv.dev` Multi-Feed Switch in `sca:pip-audit`:** Added an inline comment in `.gitlab-ci.yml` documenting `--vulnerability-service osv` (queries `https://api.osv.dev/v1/query` across PyPI, GHSA, NVD, and Linux distros) along with its `--require-hashes` trade-off (PyPI validates hashes; OSV checks hash presence only).
+
+### Added
+- `scripts/check_euvd.py`: stdlib-only ENISA EUVD & EU-KEV advisory checker emitting JUnit XML and SARIF 2.1.0.
+- `tests/test_euvd.py`: offline unit tests verifying substring false-positive filtering, `<`/`<=`/exact version bound filtering, and `[EU-EXPLOITED]` JUnit/SARIF reporting.
+- `sca:euvd-advisory` job (`allow_failure: true`, `inherit: { variables: false }`) in `.gitlab-ci.yml`.
+
+### Changed
+- Documented `--vulnerability-service osv` switch in `sca:pip-audit` (`.gitlab-ci.yml`).
+- Updated `README.md`, workspace `README.md`, `evolution.md`, `pyproject.toml` (`4.1.0`), `uv.lock`, and `charts/guestbook/Chart.yaml` (`version: 1.1.0`, `appVersion: "4.1.0"`).
+
 ## [4.0.0] - 2026-12-22
 
 ### Architectural Explainer: Stage 6 — Consolidation Complete (`v3.5.0` → `v4.0.0`)

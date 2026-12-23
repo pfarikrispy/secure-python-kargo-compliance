@@ -338,6 +338,10 @@ security:trivy-fs:
       junit: "${REPORTS_DIR}/trivy-fs-junit.xml"
 
 # 6b. Python SCA Opinion #2: hash-locked pip-audit (PyPA Advisory DB) on Chainguard Python
+#     Note (multi-feed option): To also query OSV.dev (https://api.osv.dev/v1/query) live alongside
+#     PyPA, add a second pass with `--vulnerability-service osv` (note: `--require-hashes` validates
+#     PyPI wheel hashes only under `--vulnerability-service pypi`) and pass the extra JSON output to
+#     `scripts/pip_audit_to_reports.py` (e.g. `"requirements.lock (osv)=${REPORTS_DIR}/pip-audit-osv.json"`).
 sca:pip-audit:
   stage: security
   image:
@@ -376,6 +380,30 @@ sca:pip-audit:
       - "${REPORTS_DIR}/pip-audit-junit.xml"
     reports:
       junit: "${REPORTS_DIR}/pip-audit-junit.xml"
+
+# 6c. ENISA European Union Vulnerability Database (EUVD) & EU-KEV advisory check (non-blocking)
+sca:euvd-advisory:
+  stage: security
+  image:
+    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    entrypoint: [""]
+  allow_failure: true
+  <<: *isolated_default_job
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - python3 scripts/check_euvd.py \
+        "${REPORTS_DIR}/euvd-junit.xml" \
+        "${REPORTS_DIR}/euvd.sarif" \
+        requirements.lock
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/euvd.sarif"
+      - "${REPORTS_DIR}/euvd-junit.xml"
+    reports:
+      junit: "${REPORTS_DIR}/euvd-junit.xml"
 
 # 7. Full-git-history secret detection Opinion #1: Gitleaks (DHI hardened)
 secrets:gitleaks:
