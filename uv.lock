@@ -178,7 +178,7 @@ wheels = [
 
 [[package]]
 name = "guestbook-app"
-version = "4.1.0"
+version = "5.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "flask" },

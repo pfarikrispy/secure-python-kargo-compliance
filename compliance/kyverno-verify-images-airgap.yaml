@@ -1,0 +1,55 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-guestbook-image-signature-airgap
+  annotations:
+    policies.kyverno.io/title: Verify Guestbook Image Signature, SBOM & SLSA (Air-Gapped KMS)
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/description: >-
+      Air-gapped equivalent of kyverno-verify-images.yaml. Requires guestbook-app
+      images in guestbook-* namespaces to originate ONLY from the approved internal
+      Artifactory registry and carry internal KMS/Vault Cosign signatures plus
+      CycloneDX SBOM and SLSA v1.0 Provenance attestations (zero public Sigstore egress).
+spec:
+  validationFailureAction: Enforce
+  background: false
+  webhookTimeoutSeconds: 30
+  rules:
+    - name: verify-internal-kms-signature-sbom-and-slsa
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - guestbook-dev
+                - guestbook-staging
+                - guestbook-prod
+      verifyImages:
+        - imageReferences:
+            - "artifactory.corp.internal/oci-approved/guestbook-app:*"
+            - "artifactory.corp.internal/oci-approved/guestbook-app@*"
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keys:
+                    kms: "hashivault://cosign-signing-key"
+                    rekor:
+                      ignoreTlog: true
+          attestations:
+            - predicateType: https://cyclonedx.org/bom
+              attestors:
+                - entries:
+                    - keys:
+                        kms: "hashivault://cosign-signing-key"
+                        rekor:
+                          ignoreTlog: true
+            - predicateType: https://slsa.dev/provenance/v1
+              attestors:
+                - entries:
+                    - keys:
+                        kms: "hashivault://cosign-signing-key"
+                        rekor:
+                          ignoreTlog: true

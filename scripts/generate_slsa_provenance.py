@@ -29,17 +29,32 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def collect_resolved_dependencies(root: Path) -> list[dict]:
+def _expand_dockerfile_vars(value: str, variables: dict[str, str]) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        key = match.group(1) or match.group(2)
+        return variables.get(key, match.group(0))
+
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", _repl, value)
+
+
+def collect_resolved_dependencies(root: Path, env: dict[str, str] | None = None) -> list[dict]:
     deps: list[dict] = []
 
     dockerfile = root / "Dockerfile"
     if dockerfile.exists():
+        df_args: dict[str, str] = {}
         for raw in dockerfile.read_text(encoding="utf-8").splitlines():
+            arg_m = re.match(r"^\s*ARG\s+([A-Za-z_][A-Za-z0-9_]*)=(.+)$", raw, re.IGNORECASE)
+            if arg_m:
+                df_args[arg_m.group(1)] = arg_m.group(2).strip().strip("\"'")
+                continue
             m = FROM_DIGEST_RE.match(raw)
             if m:
+                effective = {**df_args, **(env or {})}
+                resolved_repo = _expand_dockerfile_vars(m.group("repo"), effective)
                 deps.append(
                     {
-                        "uri": f"pkg:oci/{m.group('repo')}",
+                        "uri": f"pkg:oci/{resolved_repo}",
                         "digest": {"sha256": m.group("digest")},
                     }
                 )
@@ -77,7 +92,7 @@ def build_slsa_v1_predicate(
             "uri": f"git+{repo_url}@refs/{'tags' if e.get('CI_COMMIT_TAG') else 'heads'}/{ref}",
             "digest": {"gitCommit": commit_sha},
         },
-        *collect_resolved_dependencies(root),
+        *collect_resolved_dependencies(root, env=e),
     ]
 
     return {

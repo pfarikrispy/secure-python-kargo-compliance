@@ -1,19 +1,25 @@
 # syntax=docker/dockerfile:1
+# Air-gap / Artifactory override:
+#   --build-arg OCI_REGISTRY_CGR=artifactory.corp.internal/oci-approved
+#   --build-arg PIP_INDEX_URL=https://artifactory.corp.internal/artifactory/api/pypi/pypi-approved/simple
+ARG OCI_REGISTRY_CGR=cgr.dev
+ARG PIP_INDEX_URL=https://pypi.org/simple
 
 # --- Stage 1: Install locked runtime dependencies (Chainguard hardened Python -dev) ---
-FROM cgr.dev/chainguard/python@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6 AS builder
+FROM ${OCI_REGISTRY_CGR}/chainguard/python@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6 AS builder
 # Image version: cgr.dev/chainguard/python:latest-dev (Python 3.13)
 
+ARG PIP_INDEX_URL
 WORKDIR /build
 
 # Install pinned, hash-verified dependencies from requirements.lock into an isolated
 # target directory compatible with the hardened Python runtime image.
 COPY requirements.lock ./
-RUN pip install --no-cache-dir --no-deps --require-hashes \
+RUN PIP_INDEX_URL="${PIP_INDEX_URL}" pip install --no-cache-dir --no-deps --require-hashes \
     --target=/install -r requirements.lock
 
 # --- Stage 2: Minimal hardened runtime image (Chainguard Python, non-root UID 65532) ---
-FROM cgr.dev/chainguard/python@sha256:b91f343e7b7d70766c787f70eec6c569cbe41113381e04fe40477ed2afd86632
+FROM ${OCI_REGISTRY_CGR}/chainguard/python@sha256:b91f343e7b7d70766c787f70eec6c569cbe41113381e04fe40477ed2afd86632
 # Image version: cgr.dev/chainguard/python:latest (Python 3.13)
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

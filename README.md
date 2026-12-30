@@ -68,7 +68,9 @@ helm template guestbook-staging charts/guestbook -f envs/staging/values.yaml
 helm template guestbook-prod charts/guestbook -f envs/prod/values.yaml
 ```
 
-## GitLab CI Pipeline (`.gitlab-ci.yml`)
+## GitLab CI Pipeline (`.gitlab-ci.yml`) & Network Profiles (`ci/profiles/`)
+
+All container registry prefixes, Python indexes, Trivy DB endpoints, Cosign modes, and offline advisory settings are hidden behind **`NETWORK_PROFILE`** (`public` | `hybrid` | `airgapped`) in [`ci/profiles/`](./ci/profiles/). Leave unset for connected public mode, or set `NETWORK_PROFILE=airgapped` (and `ARTIFACTORY_HOST`) at the GitLab Group/Project level to route everything through a single internal Artifactory hub — see [`compliance/airgap-artifactory-guide.md`](./compliance/airgap-artifactory-guide.md) and [`compliance/kyverno-verify-images-airgap.yaml`](./compliance/kyverno-verify-images-airgap.yaml).
 
 Every CI job image is pinned to a verified `@sha256:...` digest (kept updated via `renovate.json`). All static read-only lint, security, test, and compliance jobs enforce **`inherit: { variables: false }`** with minimal explicit non-secret variables, enforce **two independent scanner opinions per critical security domain**, and publish artifacts (`when: always`, 30-day expiry) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
 
