@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-30
+
+### Added
+- `ci/profiles/public.yml`, `ci/profiles/hybrid.yml`, and `ci/profiles/airgapped.yml` hiding all OCI, PyPI, Trivy DB, and internal registry endpoints behind a single `NETWORK_PROFILE` variable (`public` | `hybrid` | `airgapped`).
+
+### Changed
+- Updated `.gitlab-ci.yml` to conditionally include `ci/profiles/*.yml` and parameterize all CI container image prefixes (`${OCI_REGISTRY_CGR}`, `${OCI_REGISTRY_DHI}`, `${OCI_REGISTRY_DOCKER}`).
+- Updated `scripts/check_trusted_registries.py` to load `ci/profiles/` automatically and enforce strict single-registry mode when `APPROVED_INTERNAL_REGISTRY` is set.
+- Added `/ci/profiles/` to `.gitlab/CODEOWNERS` (commented out), updated `README.md`, and bumped `pyproject.toml` (`5.0.0`) & `uv.lock` to align with `guestbook-app` `v5.0.0`.
+
 ## [4.0.0] - 2026-12-22
 
 ### Added

@@ -1,3 +1,16 @@
+# Network Profile Selector (set NETWORK_PROFILE at GitLab Group/Project/Pipeline level):
+#   - public (default): connected public registries & PyPI
+#   - hybrid:           internal Artifactory for images/PyPI/Trivy DBs
+#   - airgapped:        100% zero-egress Artifactory + strict single-registry lock
+include:
+  - local: ci/profiles/public.yml
+  - local: ci/profiles/hybrid.yml
+    rules:
+      - if: '$NETWORK_PROFILE == "hybrid"'
+  - local: ci/profiles/airgapped.yml
+    rules:
+      - if: '$NETWORK_PROFILE == "airgapped"'
+
 stages:
   - lint
   - security
@@ -20,6 +33,13 @@ variables:
   variables:
     REPORTS_DIR: "reports"
     RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
+    NETWORK_PROFILE: "${NETWORK_PROFILE}"
+    ARTIFACTORY_HOST: "${ARTIFACTORY_HOST}"
+    PIP_INDEX_URL: "${PIP_INDEX_URL}"
+    UV_DEFAULT_INDEX: "${UV_DEFAULT_INDEX}"
+    TRIVY_DB_REPOSITORY: "${TRIVY_DB_REPOSITORY}"
+    TRIVY_CHECKS_BUNDLE_REPOSITORY: "${TRIVY_CHECKS_BUNDLE_REPOSITORY}"
+    APPROVED_INTERNAL_REGISTRY: "${APPROVED_INTERNAL_REGISTRY}"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -28,7 +48,7 @@ variables:
 lint:kustomize:
   stage: lint
   image:
-    name: cgr.dev/chainguard/kubectl:latest-dev@sha256:b0abef5456603a63d7270d189ed0bf8cbc718ed003c6df380d3d8e6190bcf5b9
+    name: ${OCI_REGISTRY_CGR}/chainguard/kubectl:latest-dev@sha256:b0abef5456603a63d7270d189ed0bf8cbc718ed003c6df380d3d8e6190bcf5b9
     entrypoint: [""]
   inherit:
     variables: false
@@ -40,7 +60,7 @@ lint:kustomize:
 lint:uv-lock:
   stage: lint
   image:
-    name: dhi.io/uv:0.14.0-debian13-dev@sha256:05d3c44c62da4758e33dfdc343bc9868fe8ac5fa2962f80f09f33256d4348ac7
+    name: ${OCI_REGISTRY_DHI}/uv:0.14.0-debian13-dev@sha256:05d3c44c62da4758e33dfdc343bc9868fe8ac5fa2962f80f09f33256d4348ac7
     entrypoint: [""]
   <<: *isolated_default_job
   script:
@@ -52,7 +72,7 @@ lint:uv-lock:
 iac:checkov:
   stage: security
   image:
-    name: docker.io/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+    name: ${OCI_REGISTRY_DOCKER}/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -75,7 +95,7 @@ iac:checkov:
 security:trivy-fs:
   stage: security
   image:
-    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: ${OCI_REGISTRY_DHI}/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -117,7 +137,7 @@ security:trivy-fs:
 sast:bandit:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -150,7 +170,7 @@ sast:bandit:
 sast:ruff:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -182,7 +202,7 @@ sast:ruff:
 secrets:gitleaks:
   stage: security
   image:
-    name: dhi.io/gitleaks:8.30.1-debian13-dev@sha256:05f7e23ea0110c2c2e73cccfd2a58468674d3add172cee3da2a15c4f7dd54f12
+    name: ${OCI_REGISTRY_DHI}/gitleaks:8.30.1-debian13-dev@sha256:05f7e23ea0110c2c2e73cccfd2a58468674d3add172cee3da2a15c4f7dd54f12
     entrypoint: [""]
   inherit:
     variables: false
@@ -217,7 +237,7 @@ secrets:gitleaks:
 security:crypto-cbom:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   allow_failure: true
   <<: *isolated_default_job
@@ -242,7 +262,7 @@ security:crypto-cbom:
 ci:pipeline-compliance:
   stage: ci-compliance
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:

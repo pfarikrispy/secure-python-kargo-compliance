@@ -14,6 +14,7 @@ replacing `glsec` and legacy `gitlab-compliance` while emitting JUnit XML + SARI
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET  # nosec B405 # serializes outgoing JUnit XML only; never parses XML
@@ -231,7 +232,56 @@ def parse_gitlab_ci(ci_path: Path) -> tuple[list[CiBlock], dict[str, CiBlock]]:
     return blocks, anchors
 
 
-def scan_dockerfiles(root: Path) -> list[ImageRef]:
+def extract_ci_variables(ci_path: Path) -> dict[str, str]:
+    """Parse simple top-level `variables:` key/value defaults from `.gitlab-ci.yml`."""
+    defaults: dict[str, str] = {}
+    if not ci_path.exists():
+        return defaults
+    in_vars = False
+    for raw in ci_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw.startswith(" ") and not raw.startswith("\t"):
+            in_vars = stripped == "variables:"
+            continue
+        if in_vars:
+            m = re.match(r"^\s{2}([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", raw)
+            if m:
+                defaults[m.group(1)] = m.group(2).strip().strip("\"'")
+    return defaults
+
+
+def expand_vars(value: str, env_vars: dict[str, str], max_depth: int = 3) -> str:
+    def _repl(match: re.Match[str]) -> str:
+        key = match.group(1) or match.group(2)
+        return env_vars.get(key, match.group(0))
+
+    out = value
+    for _ in range(max_depth):
+        nxt = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", _repl, out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
+def load_network_profile_vars(root: Path, profile: str) -> dict[str, str]:
+    """Load `ci/profiles/public.yml` base variables, overlaid with `ci/profiles/<profile>.yml`."""
+    merged: dict[str, str] = {}
+    profiles_dir = root / "ci" / "profiles"
+    base_file = profiles_dir / "public.yml"
+    if base_file.exists():
+        merged.update(extract_ci_variables(base_file))
+    safe_profile = re.sub(r"[^A-Za-z0-9_-]", "", profile.strip().lower())
+    if safe_profile and safe_profile != "public":
+        overlay = profiles_dir / f"{safe_profile}.yml"
+        if overlay.exists():
+            merged.update(extract_ci_variables(overlay))
+    return merged
+
+
+def scan_dockerfiles(root: Path, env_vars: dict[str, str] | None = None) -> list[ImageRef]:
     refs: list[ImageRef] = []
     candidates = sorted(
         p
@@ -247,7 +297,12 @@ def scan_dockerfiles(root: Path) -> list[ImageRef]:
     for df_path in candidates:
         rel = df_path.relative_to(root).as_posix()
         stages: set[str] = set()
+        df_args: dict[str, str] = {}
         for lineno, raw in enumerate(df_path.read_text(encoding="utf-8").splitlines(), start=1):
+            arg_m = re.match(r"^\s*ARG\s+([A-Za-z_][A-Za-z0-9_]*)=(.+)$", raw, re.IGNORECASE)
+            if arg_m:
+                df_args[arg_m.group(1)] = arg_m.group(2).strip().strip("\"'")
+                continue
             match = re.match(
                 r"^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+([A-Za-z0-9_.-]+))?",
                 raw,
@@ -256,8 +311,10 @@ def scan_dockerfiles(root: Path) -> list[ImageRef]:
             if not match:
                 continue
             img, alias = match.group(1), match.group(2)
-            if img.lower() != "scratch" and img.lower() not in stages:
-                refs.append(ImageRef(rel, lineno, f"{rel}:FROM", img, is_ci_job=False))
+            effective_vars = {**df_args, **(env_vars or {})}
+            resolved_img = expand_vars(img, effective_vars)
+            if resolved_img.lower() != "scratch" and resolved_img.lower() not in stages:
+                refs.append(ImageRef(rel, lineno, f"{rel}:FROM", resolved_img, is_ci_job=False))
             if alias:
                 stages.add(alias.lower())
     return refs
@@ -287,15 +344,50 @@ def coalesce_continuations(script_lines: list[tuple[int, str]]) -> list[tuple[in
     return merged
 
 
-def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
+def run_compliance_check(
+    root: Path,
+    junit_out: Path,
+    sarif_out: Path,
+    env_overrides: dict[str, str] | None = None,
+) -> int:
     policy_path = root / "compliance" / "trusted-registries.yaml"
     ci_path = root / ".gitlab-ci.yml"
     trusted, fallbacks = load_policy(policy_path)
+
+    active_profile = (
+        (env_overrides or {}).get("NETWORK_PROFILE")
+        or os.environ.get("NETWORK_PROFILE")
+        or "public"
+    )
+    profile_defaults = load_network_profile_vars(root, active_profile)
+    ci_defaults = extract_ci_variables(ci_path)
+    env_prefixes = ("NETWORK_PROFILE", "ARTIFACTORY_HOST", "OCI_REGISTRY", "APPROVED_INTERNAL_REGISTRY")
+    runtime_env = {
+        **profile_defaults,
+        **ci_defaults,
+        **{k: v for k, v in os.environ.items() if k.startswith(env_prefixes)},
+    }
+    if env_overrides:
+        runtime_env.update(env_overrides)
+    runtime_env = {k: expand_vars(v, runtime_env) for k, v in runtime_env.items()}
+
+    # Strict Air-Gapped / Single Internal Registry Mode:
+    # When APPROVED_INTERNAL_REGISTRY is set (e.g. via NETWORK_PROFILE=airgapped or hybrid),
+    # ALL public registries (cgr.dev, dhi.io, docker.io) and fallbacks are rejected.
+    approved_internal = runtime_env.get("APPROVED_INTERNAL_REGISTRY", "").strip().rstrip("/")
+    if approved_internal:
+        trusted = [f"{approved_internal}/"]
+        fallbacks = {}
+
     blocks, anchors = parse_gitlab_ci(ci_path)
     real_jobs = [b for b in blocks if not b.name.startswith(".")]
 
+    for job in real_jobs:
+        for ref in job.images:
+            ref.image = expand_vars(ref.image, runtime_env)
+
     ci_refs = [ref for job in real_jobs for ref in job.images]
-    df_refs = scan_dockerfiles(root)
+    df_refs = scan_dockerfiles(root, env_vars=runtime_env)
     all_refs = ci_refs + df_refs
 
     testsuite = ET.Element("testsuite", name="ci-pipeline-and-registry-compliance")
@@ -325,6 +417,7 @@ def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
             }
         )
 
+    # 1. Registry trust & fallback check + CI @sha256 digest pinning check
     hardened_count = 0
     fallback_count = 0
     untrusted_count = 0
@@ -396,6 +489,7 @@ def run_compliance_check(root: Path, junit_out: Path, sarif_out: Path) -> int:
                 )
                 add_failure(pin_tc, "CI-PIN-001", "unpinned-ci-image", msg, ref.source_file, ref.line)
 
+    # 2. Static fallback job variable isolation + script supply-chain checks
     for job in real_jobs:
         effective_isolated = job.inherit_variables_false or any(
             anchors[a].inherit_variables_false for a in job.merged_anchors if a in anchors
