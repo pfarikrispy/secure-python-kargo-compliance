@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-30
+
+### Added
+- `policy:conftest` job in `.gitlab-ci.yml` pulling the central Cosign-signed OPA/Rego OCI policy bundle (`oci://${POLICY_BUNDLE_REF}`, routed to Artifactory `oci-approved` under `NETWORK_PROFILE=hybrid|airgapped`).
+- `POLICY_BUNDLE_REF` in `ci/profiles/{public,hybrid,airgapped}.yml`.
+
+### Changed *(Breaking: Replaced Repo-Local Policy Script with Central Signed OCI Rego Bundle)*
+- Updated `README.md`, `pyproject.toml` (`6.0.0`), and `uv.lock` to align with `guestbook-app` & `compliance-policies` `v6.0.0`.
+
+### Removed
+- `scripts/check_trusted_registries.py` and `compliance/trusted-registries.yaml` (superseded by central `compliance-policies/policy/gitlab_ci.rego`).
+
 ## [5.0.0] - 2026-12-30
 
 ### Added
