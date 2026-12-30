@@ -16,6 +16,10 @@ It is built to work out of the box in connected environments and switch to a **z
 - **Promotion Flow:** `Warehouse` watches GitLab SemVer tags and container registry images; `dev` auto-promotes via direct commit (`tag` + `digest`), while `staging` and `prod` open GitLab Merge Requests (`prod` requires approval).
 - **CI Gate & Native Verification:** Every `PromotionTask` queries the GitLab Pipelines API (`verify-ci-passed`) before mutating Git, triggers `verify:pre-deploy` + `deploy:helm`, and runs native Kargo HTTP checks against `/version`, `/healthz`, and `/api/entries` (no Argo Rollouts CRDs required).
 
+### 3. [`compliance-policies/`](./compliance-policies/) — Central OPA/Rego Policy Bundle (Signed OCI Artifact)
+- **Single Source of Truth:** Consolidates Dockerfile pinning/registry rules (`dockerfile.rego`), GitLab CI supply-chain rules (`gitlab_ci.rego`), Post-Quantum Cryptography requirements (`pqc.rego`), and central CVE thresholds & time-bound waivers (`cve.rego`, `data/cve_policy.yaml`) out of app repos.
+- **Cosign-Signed OCI Bundle & Artifactory Integration:** Tested with `conftest verify`, published as an immutable OCI artifact via `conftest push`, and signed with Cosign (`keyless` OIDC or air-gapped `kms`). Because it uses the standard OCI Distribution spec, it lives inside the **same `oci-approved` Artifactory repository** as container images and Trivy DBs — `NETWORK_PROFILE=airgapped` (or `hybrid`) automatically routes `POLICY_BUNDLE_REF` to Artifactory with zero extra endpoints.
+
 ## Network Profiles (`public` | `hybrid` | `airgapped`)
 
 All registry URLs, Python indexes, Trivy DB endpoints, Cosign modes, and offline advisory paths live in `ci/profiles/{public,hybrid,airgapped}.yml` in both repositories. Teams select a mode by setting **one variable** (`NETWORK_PROFILE`) at the GitLab Group, Project, or Pipeline level:
@@ -28,7 +32,7 @@ All registry URLs, Python indexes, Trivy DB endpoints, Cosign modes, and offline
 
 See [`guestbook-app/compliance/airgap-artifactory-guide.md`](./guestbook-app/compliance/airgap-artifactory-guide.md) for the 4 Artifactory repositories to provision and DMZ curation setup.
 
-## Project Evolution (`v1.0.0` → `v5.0.1`)
+## Project Evolution (`v1.0.0` → `v6.0.0`)
 
 The project began as a **VM-based Python application promoted across DTAP environments with Ansible** (`v1.0.0`). After the team completed **CKAD training**, we modernized it into a **hardened, distroless containerized app** deployed via Helm and promoted through **Akuity Kargo** on GitLab — iteratively adding supply-chain security, PQC readiness, toolset consolidation, and air-gapped Artifactory network profiles.
 
@@ -42,16 +46,16 @@ The full commit-by-commit file tree is tracked in [`guestbook-app/evolution.md`]
 | **`v3.0.0` – `v3.5.0`** | Supply Chain & PQC Readiness | Added upstream base-image Cosign + SBOM checks, keyless Cosign + SLSA v1.0 Provenance for images and OCI Helm charts, Kyverno admission policy, Gunicorn `27.0.1`, ECDSA P-384 certificates, hybrid PQC TLS 1.3 config, and CycloneDX 1.6 CBOM auditing. |
 | **`v3.6.0` – `v4.0.0`** | 6-Stage Toolset Consolidation & `uv` | Cut fallback CI images from 7 down to 1 (`checkov`), kept two independent scanners per domain (`Checkov` + `Trivy`, `Bandit` + `Ruff`, `Trivy` + `pip-audit`, `Gitleaks` + `Trivy`), moved BuildKit/Trivy/Gitleaks to `dhi.io`, removed `crane` (atomic sign-then-tag via `cosign copy`) and Argo Rollouts CRDs, pruned legacy VM files from `main` (preserved in tag `v1.0.0`), and standardized on `uv` / `uv.lock`. |
 | **`v4.1.0`** | Multi-Database SCA | Added non-blocking ENISA EUVD + EU-KEV advisory checks (`sca:euvd-advisory`) and documented `--vulnerability-service osv` in `sca:pip-audit`. |
-| **`v5.0.0`** | Air-Gap & Artifactory Network Profiles | Hid all endpoints behind `NETWORK_PROFILE` (`public` / `hybrid` / `airgapped`) in `ci/profiles/`, parameterized `Dockerfile` and both CI pipelines, added `COSIGN_MODE=kms`, air-gapped Kyverno policy, offline EUVD snapshot mode, and strict single-registry enforcement. |
+| **`v5.0.0` – `v5.0.1`** | Air-Gap & Artifactory Network Profiles | Hid all endpoints behind `NETWORK_PROFILE` (`public` / `hybrid` / `airgapped`) in `ci/profiles/`, parameterized `Dockerfile` and both CI pipelines, added `COSIGN_MODE=kms`, air-gapped Kyverno policy, offline EUVD snapshot mode, and strict single-registry enforcement. |
+| **`v6.0.0`** | Central OPA/Rego Policy Bundle (Signed OCI) | Extracted Dockerfile, GitLab CI, PQC (`pqc.rego`), and CVE threshold/time-bound waiver (`cve.rego`, `data/cve_policy.yaml`) rules into a central Cosign-signed OCI policy bundle (`compliance-policies/`), hosted in Artifactory `oci-approved` in hybrid/air-gapped mode, replacing ~1,400+ lines of repo-local Python scripts with one `policy:conftest` job. |
 
 ## End-to-End SDLC & Promotion Flow
 
 ```mermaid
 flowchart TD
-    DEV(["Developer Commit & SemVer Tag\n(git push v5.0.0 to GitLab)\nNETWORK_PROFILE = public | hybrid | airgapped"])
+    DEV(["Developer Commit & SemVer Tag\n(git push v6.0.0 to GitLab)\nNETWORK_PROFILE = public | hybrid | airgapped"])
 
-    subgraph CI_LINT["1. Lint Stage (Isolated Vars, JUnit + SARIF)"]
-        DFDIG["lint:dockerfile-digests\nRequire @sha256 on all Dockerfiles"]
+    subgraph CI_LINT["1. Lint Stage (Isolated Vars)"]
         HLINT["lint:helm\nLint & template dev/staging/prod"]
         UVLOCK["lint:uv-lock (dhi.io/uv)\nVerify uv.lock == requirements*.lock"]
     end
@@ -78,8 +82,8 @@ flowchart TD
         TRIVY["scan:container-cve\nDHI Trivy HIGH/CRITICAL CVE + Secret gate\n+ generate CycloneDX SBOM (sbom.cdx.json)"]
     end
 
-    subgraph CI_COMP["5. CI Compliance & SLSA Generation Stage (Isolated Vars)"]
-        TREG["ci:pipeline-compliance (CI #2)\nProfile-aware registry lock + @sha256 pins +\ninherit:variables:false + safe scripts\n+ SLSA v1.0 Provenance predicate"]
+    subgraph CI_COMP["5. Central OPA/Rego Policy & SLSA Stage (Isolated Vars)"]
+        TREG["policy:conftest (Signed OCI Bundle from Registry/Artifactory)\nEnforces dockerfile.rego + gitlab_ci.rego +\npqc.rego + cve.rego (thresholds & time-bound waivers)\n+ provenance:slsa (SLSA v1.0 predicate)"]
     end
 
     subgraph CI_REL["6. Release, Signing & Attestation Stage"]
@@ -105,7 +109,7 @@ flowchart TD
         VERIFY["Kargo Native HTTP Verification\n/version + /healthz + /api/entries checks\ninside PromotionTask (zero Argo Rollouts CRDs)"]
     end
 
-    DEV --> DFDIG & HLINT & UVLOCK
+    DEV --> HLINT & UVLOCK
     DEV --> UPCOS & CHKV & TRIVYFS & PIPAUD & EUVD & BANDIT & RUFF & GLEAK & CBOM
     DEV --> PYT
 
@@ -135,7 +139,7 @@ Every CI check publishes artifacts (`when: always`) in both **JUnit XML** and **
 
 | Check / Tool | Scope | `guestbook-app` | `kargo-promotion-config` | Output Formats |
 | :--- | :--- | :---: | :---: | :--- |
-| **Dockerfile Digest Check** | Requires `@sha256:` on all `Dockerfile`, `Dockerfile.*`, `*.Dockerfile` `FROM` lines | Yes | — | JUnit + SARIF |
+| **Central OPA/Rego Policy (`policy:conftest`)** | Pulls Cosign-signed OCI policy bundle (`compliance-policies`) from GitLab Registry or Artifactory `oci-approved`; enforces `dockerfile.rego`, `gitlab_ci.rego`, `pqc.rego`, and `cve.rego` (thresholds & time-bound waivers) | Yes | Yes | JUnit |
 | **Helm Lint / Template** | Validates `charts/guestbook` for `dev`, `staging`, `prod` | Yes | — | CLI |
 | **`uv` Lockfile Check (`dhi.io/uv`)** | Verifies zero drift between `uv.lock` and exported `requirements*.lock` | Yes | Yes | CLI |
 | **Kustomize Build** | Validates Kargo manifests (`cgr.dev/chainguard/kubectl`) | — | Yes | CLI |
@@ -148,7 +152,7 @@ Every CI check publishes artifacts (`when: always`) in both **JUnit XML** and **
 | **Gitleaks (Secrets #1)** | Full Git history secret scan (`GIT_DEPTH: 0`) | Yes | Yes | JUnit + SARIF |
 | **Pytest** | Unit tests for app security controls and CI compliance scripts | Yes | — | JUnit + SARIF |
 | **Trivy Image + CycloneDX** | Container CVE + secret gate (`HIGH,CRITICAL`) + CycloneDX SBOM | Yes | — | JUnit + SARIF + CDX |
-| **CI Pipeline Compliance (CI #2)** | Profile-aware registry trust, `@sha256:` CI pins, variable isolation, safe `script:` | Yes | Yes | JUnit + SARIF |
+| **CI Pipeline Compliance (`policy:conftest`)** | Covered by the central signed OCI Rego bundle (`gitlab_ci.rego`) alongside Checkov `gitlab_ci` | Yes | Yes | JUnit |
 | **Upstream Base-Image Verification** | Cosign signature + verified platform SPDX DSSE SBOM + offline `trivy sbom` | Yes | — | JUnit + SARIF + SPDX |
 | **Crypto Audit & CBOM (`allow_failure`)** | Weak TLS/key/cipher/hash scan + CycloneDX 1.6 CBOM (`compliance/cbom.cdx.json`) | Yes | Yes | JUnit + SARIF + CBOM |
 | **Cosign + SLSA v1.0 + Kyverno** | Keyless OIDC or internal KMS signing + attestations + admission enforcement | Yes | — | Sigstore / KMS / SLSA |
@@ -204,7 +208,7 @@ Grouped by role and sorted alphabetically within each group:
 | :--- | :--- |
 | **Bandit** | Hash-locked Python AST SAST scanner (`1.9.4`, SAST Opinion #1). |
 | **Checkov** | IaC, Dockerfile, and `.gitlab-ci.yml` scanner (`3.4.15`, IaC/CI Opinion #1; sole fallback image in `public` mode). |
-| **CI Pipeline Compliance (`check_trusted_registries.py`)** | Profile-aware `.gitlab-ci.yml` & Dockerfile policy checker (CI Opinion #2). |
+| **Conftest (OPA / Rego)** | Evaluates `Dockerfile`, `.gitlab-ci.yml`, PQC configs/CBOM, and CVE reports against the central Cosign-signed OCI policy bundle (`compliance-policies/`). |
 | **ENISA EUVD Advisory (`check_euvd.py`)** | Stdlib checker querying ENISA EUVD + EU-KEV (live or offline Artifactory snapshot). |
 | **Gitleaks** | Full-history Git secret scanner (`8.30.1`, Secrets Opinion #1). |
 | **`pip-audit`** | Hash-validating Python SCA (`2.10.1`, PyPA DB + documented `osv.dev` switch, SCA Opinion #2). |
