@@ -5,6 +5,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-30
+
+### Air-Gapped / Private Network Profiles (`NETWORK_PROFILE`: `public` | `hybrid` | `airgapped`)
+- **Single-Variable Network Profile Selector (`ci/profiles/`):** Moved all registry prefixes (`OCI_REGISTRY_CGR`, `OCI_REGISTRY_DHI`, `OCI_REGISTRY_DOCKER`), Trivy DB repos (`TRIVY_DB_REPOSITORY`, `TRIVY_CHECKS_BUNDLE_REPOSITORY`), Python indexes (`PIP_INDEX_URL`, `UV_DEFAULT_INDEX`), internal PKI (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`), Cosign signing mode (`COSIGN_MODE`), strict single-registry lock (`APPROVED_INTERNAL_REGISTRY`), and offline EUVD snapshot (`EUVD_OFFLINE_SNAPSHOT`) into three platform-owned profile files (`ci/profiles/public.yml`, `ci/profiles/hybrid.yml`, `ci/profiles/airgapped.yml`) included conditionally in `.gitlab-ci.yml`.
+- **Single Internal Artifactory Hub:** Setting `NETWORK_PROFILE=airgapped` (and `ARTIFACTORY_HOST`) routes every container image, Trivy DB, Python wheel, and offline advisory snapshot through one authorized Artifactory instance with zero internet egress.
+- **KMS Cosign Signing & Air-Gapped Kyverno:** Added `COSIGN_MODE=kms` (`--tlog-upload=false` / `--insecure-ignore-tlog`) across `verify:base-images`, `release:sign-and-attest`, and `verify:pre-deploy`, paired with `compliance/kyverno-verify-images-airgap.yaml`.
+- **Strict Single-Registry Compliance & Offline EUVD:** Updated `scripts/check_trusted_registries.py` to load `ci/profiles/` automatically and reject any public registry (`TRUSTED-REG-001`) when `APPROVED_INTERNAL_REGISTRY` is active; updated `scripts/check_euvd.py` to support `EUVD_OFFLINE_SNAPSHOT` and `EUVD_API_HOST`; updated `scripts/generate_slsa_provenance.py` to resolve parameterized `Dockerfile` registry ARGs.
+
+### Added
+- `ci/profiles/public.yml`, `ci/profiles/hybrid.yml`, `ci/profiles/airgapped.yml`
+- `compliance/kyverno-verify-images-airgap.yaml` and `compliance/airgap-artifactory-guide.md`
+- Unit tests in `tests/test_ci_compliance.py` (`hybrid` & `airgapped` strict enforcement) and `tests/test_euvd.py` (offline snapshot mode).
+
+### Changed *(Breaking for Unparameterized Hardcoded Registry Assumptions)*
+- Parameterized `Dockerfile` (`ARG OCI_REGISTRY_CGR=cgr.dev`, `ARG PIP_INDEX_URL=https://pypi.org/simple`) and `.gitlab-ci.yml` (`include: ci/profiles/*.yml`, BuildKit `--opt build-arg:*`, `COSIGN_MODE`).
+- Added `/ci/profiles/` to `.gitlab/CODEOWNERS` (commented out), rewrote root `README.md` for clarity, and bumped `pyproject.toml` (`5.0.0`), `uv.lock`, and `charts/guestbook/Chart.yaml` (`version: 2.0.0`, `appVersion: "5.0.0"`).
+
 ## [4.1.0] - 2026-12-23
 
 ### Security & Multi-Database Vulnerability Intelligence (ENISA EUVD + OSV.dev)

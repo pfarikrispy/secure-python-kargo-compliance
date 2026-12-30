@@ -1,3 +1,16 @@
+# Network Profile Selector (set NETWORK_PROFILE at GitLab Group/Project/Pipeline level):
+#   - public (default): connected public registries, PyPI, keyless Sigstore, live EUVD
+#   - hybrid:           internal Artifactory for images/PyPI/Trivy DBs + public Sigstore/advisories
+#   - airgapped:        100% zero-egress Artifactory + KMS Cosign + strict single-registry lock
+include:
+  - local: ci/profiles/public.yml
+  - local: ci/profiles/hybrid.yml
+    rules:
+      - if: '$NETWORK_PROFILE == "hybrid"'
+  - local: ci/profiles/airgapped.yml
+    rules:
+      - if: '$NETWORK_PROFILE == "airgapped"'
+
 stages:
   - lint
   - security
@@ -31,6 +44,14 @@ variables:
   variables:
     REPORTS_DIR: "reports"
     RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
+    NETWORK_PROFILE: "${NETWORK_PROFILE}"
+    ARTIFACTORY_HOST: "${ARTIFACTORY_HOST}"
+    PIP_INDEX_URL: "${PIP_INDEX_URL}"
+    UV_DEFAULT_INDEX: "${UV_DEFAULT_INDEX}"
+    TRIVY_DB_REPOSITORY: "${TRIVY_DB_REPOSITORY}"
+    TRIVY_CHECKS_BUNDLE_REPOSITORY: "${TRIVY_CHECKS_BUNDLE_REPOSITORY}"
+    APPROVED_INTERNAL_REGISTRY: "${APPROVED_INTERNAL_REGISTRY}"
+    EUVD_OFFLINE_SNAPSHOT: "${EUVD_OFFLINE_SNAPSHOT}"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -44,7 +65,7 @@ variables:
 lint:dockerfile-digests:
   stage: lint
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -66,7 +87,7 @@ lint:dockerfile-digests:
 lint:helm:
   stage: lint
   image:
-    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    name: ${OCI_REGISTRY_CGR}/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
     entrypoint: [""]
   inherit:
     variables: false
@@ -83,7 +104,7 @@ lint:helm:
 lint:uv-lock:
   stage: lint
   image:
-    name: dhi.io/uv:0.14.0-debian13-dev@sha256:05d3c44c62da4758e33dfdc343bc9868fe8ac5fa2962f80f09f33256d4348ac7
+    name: ${OCI_REGISTRY_DHI}/uv:0.14.0-debian13-dev@sha256:05d3c44c62da4758e33dfdc343bc9868fe8ac5fa2962f80f09f33256d4348ac7
     entrypoint: [""]
   <<: *isolated_default_job
   script:
@@ -100,13 +121,15 @@ lint:uv-lock:
 verify:base-images:
   stage: security
   image:
-    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    name: ${OCI_REGISTRY_CGR}/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
     entrypoint: [""]
   inherit:
     variables: false
   variables:
     REPORTS_DIR: "reports"
     RUNNER_GENERATE_ARTIFACTS_METADATA: "true"
+    OCI_REGISTRY_CGR: "${OCI_REGISTRY_CGR}"
+    COSIGN_MODE: "${COSIGN_MODE}"
     CHAINGUARD_OIDC_ISSUER: "https://token.actions.githubusercontent.com"
     CHAINGUARD_CERT_IDENTITY: "https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main"
   <<: *default_rules
@@ -115,20 +138,27 @@ verify:base-images:
   script:
     - |
       IDX=0
-      for IMG in $(awk '/^FROM / {print $2}' Dockerfile | grep '@sha256:'); do
+      for RAW_IMG in $(awk '/^FROM / {print $2}' Dockerfile | grep '@sha256:'); do
+        IMG="$(printf '%s' "${RAW_IMG}" | sed "s|\${OCI_REGISTRY_CGR}|${OCI_REGISTRY_CGR:-cgr.dev}|g")"
         IDX=$((IDX + 1))
-        echo "[verify:base-images] Verifying Cosign signature for ${IMG}"
-        cosign verify \
-          --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
-          --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
-          "${IMG}" >/dev/null
-        echo "[verify:base-images] Verifying and extracting signed SPDX SBOM attestation for ${IMG}"
+        echo "[verify:base-images] Verifying Cosign signature for ${IMG} (mode=${COSIGN_MODE:-keyless})"
         INDEX_DSSE="${REPORTS_DIR}/upstream-sboms/raw-${IDX}.dsse.json"
-        cosign verify-attestation \
-          --type https://spdx.dev/Document \
-          --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
-          --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
-          "${IMG}" | head -n 1 > "${INDEX_DSSE}"
+        if [ "${COSIGN_MODE:-keyless}" = "kms" ]; then
+          cosign verify --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" "${IMG}" >/dev/null
+          cosign verify-attestation --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" \
+            --type https://spdx.dev/Document "${IMG}" | head -n 1 > "${INDEX_DSSE}"
+        else
+          cosign verify \
+            --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+            --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+            "${IMG}" >/dev/null
+          echo "[verify:base-images] Verifying and extracting signed SPDX SBOM attestation for ${IMG}"
+          cosign verify-attestation \
+            --type https://spdx.dev/Document \
+            --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+            --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+            "${IMG}" | head -n 1 > "${INDEX_DSSE}"
+        fi
         AMD64_DIGEST=$(sed -n 's/.*"payload":"\([^"]*\)".*/\1/p' "${INDEX_DSSE}" \
           | base64 -d \
           | tr ',' '\n' \
@@ -137,15 +167,21 @@ verify:base-images:
         if [ -n "${AMD64_DIGEST}" ]; then
           PLATFORM_IMG="${IMG%@*}@${AMD64_DIGEST}"
           echo "[verify:base-images] Multi-arch index detected; verifying linux/amd64 platform SBOM (${PLATFORM_IMG})"
-          cosign verify \
-            --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
-            --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
-            "${PLATFORM_IMG}" >/dev/null
-          cosign verify-attestation \
-            --type https://spdx.dev/Document \
-            --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
-            --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
-            "${PLATFORM_IMG}" | head -n 1 > "${REPORTS_DIR}/upstream-sboms/base-${IDX}.spdx.dsse.json"
+          if [ "${COSIGN_MODE:-keyless}" = "kms" ]; then
+            cosign verify --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" "${PLATFORM_IMG}" >/dev/null
+            cosign verify-attestation --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" \
+              --type https://spdx.dev/Document "${PLATFORM_IMG}" | head -n 1 > "${REPORTS_DIR}/upstream-sboms/base-${IDX}.spdx.dsse.json"
+          else
+            cosign verify \
+              --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+              --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+              "${PLATFORM_IMG}" >/dev/null
+            cosign verify-attestation \
+              --type https://spdx.dev/Document \
+              --certificate-oidc-issuer="${CHAINGUARD_OIDC_ISSUER}" \
+              --certificate-identity="${CHAINGUARD_CERT_IDENTITY}" \
+              "${PLATFORM_IMG}" | head -n 1 > "${REPORTS_DIR}/upstream-sboms/base-${IDX}.spdx.dsse.json"
+          fi
           rm -f "${INDEX_DSSE}"
         else
           mv "${INDEX_DSSE}" "${REPORTS_DIR}/upstream-sboms/base-${IDX}.spdx.dsse.json"
@@ -161,7 +197,7 @@ verify:base-images:
 scan:base-image-sbom:
   stage: security
   image:
-    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: ${OCI_REGISTRY_DHI}/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   needs:
     - job: verify:base-images
@@ -215,7 +251,7 @@ scan:base-image-sbom:
 iac:checkov:
   stage: security
   image:
-    name: docker.io/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+    name: ${OCI_REGISTRY_DOCKER}/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -238,7 +274,7 @@ iac:checkov:
 sast:bandit:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -271,7 +307,7 @@ sast:bandit:
 sast:ruff:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -301,7 +337,7 @@ sast:ruff:
 security:trivy-fs:
   stage: security
   image:
-    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: ${OCI_REGISTRY_DHI}/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -345,7 +381,7 @@ security:trivy-fs:
 sca:pip-audit:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -385,7 +421,7 @@ sca:pip-audit:
 sca:euvd-advisory:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   allow_failure: true
   <<: *isolated_default_job
@@ -409,7 +445,7 @@ sca:euvd-advisory:
 secrets:gitleaks:
   stage: security
   image:
-    name: dhi.io/gitleaks:8.30.1-debian13-dev@sha256:05f7e23ea0110c2c2e73cccfd2a58468674d3add172cee3da2a15c4f7dd54f12
+    name: ${OCI_REGISTRY_DHI}/gitleaks:8.30.1-debian13-dev@sha256:05f7e23ea0110c2c2e73cccfd2a58468674d3add172cee3da2a15c4f7dd54f12
     entrypoint: [""]
   inherit:
     variables: false
@@ -444,7 +480,7 @@ secrets:gitleaks:
 security:crypto-cbom:
   stage: security
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   allow_failure: true
   <<: *isolated_default_job
@@ -473,7 +509,7 @@ security:crypto-cbom:
 test:python:
   stage: test
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -505,7 +541,7 @@ test:python:
 build:distroless-image:
   stage: package
   image:
-    name: dhi.io/buildkit:0.35.2-debian13-dev@sha256:7c86ed58a294101e9f48a863313a1e2e4bab467d829a57e20aa7def529e1f355
+    name: ${OCI_REGISTRY_DHI}/buildkit:0.35.2-debian13-dev@sha256:7c86ed58a294101e9f48a863313a1e2e4bab467d829a57e20aa7def529e1f355
     entrypoint: [""]
   needs:
     - job: verify:base-images
@@ -526,6 +562,8 @@ build:distroless-image:
         --frontend dockerfile.v0
         --local context="${CI_PROJECT_DIR}"
         --local dockerfile="${CI_PROJECT_DIR}"
+        --opt "build-arg:OCI_REGISTRY_CGR=${OCI_REGISTRY_CGR}"
+        --opt "build-arg:PIP_INDEX_URL=${PIP_INDEX_URL}"
         --import-cache "type=registry,ref=${IMAGE_REPO}:buildcache"
         --export-cache "type=registry,ref=${IMAGE_REPO}:buildcache,mode=max"
         --output "type=image,name=${IMAGE_REPO}:${CI_COMMIT_SHORT_SHA},push=true"
@@ -544,7 +582,7 @@ build:distroless-image:
 scan:container-cve:
   stage: container-scan
   image:
-    name: dhi.io/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    name: ${OCI_REGISTRY_DHI}/trivy:0.77.0-debian13-dev@sha256:2c51d36d2a53adab2dc559c752b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     entrypoint: [""]
   needs:
     - job: build:distroless-image
@@ -599,7 +637,7 @@ scan:container-cve:
 ci:pipeline-compliance:
   stage: ci-compliance
   image:
-    name: cgr.dev/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
@@ -638,7 +676,7 @@ ci:pipeline-compliance:
 release:publish-helm-oci:
   stage: release
   image:
-    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    name: ${OCI_REGISTRY_CGR}/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
     entrypoint: [""]
   needs:
     - job: lint:helm
@@ -662,7 +700,7 @@ release:publish-helm-oci:
 release:sign-and-attest:
   stage: release
   image:
-    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    name: ${OCI_REGISTRY_CGR}/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
     entrypoint: [""]
   needs:
     - job: build:distroless-image
@@ -688,14 +726,23 @@ release:sign-and-attest:
       CHART_DIGEST="$(cat chart.digest)"
       cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
       # 1. Attest CycloneDX SBOM + SLSA v1.0 Provenance & sign container image by immutable digest FIRST
-      cosign attest --yes --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
-      cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
-      cosign sign --yes "${IMAGE_REPO}@${IMAGE_DIGEST}"
-      # 2. Sign the CycloneDX SBOM file itself as a downloadable Sigstore bundle
-      cosign sign-blob --yes --bundle "${REPORTS_DIR}/sbom.cdx.json.sigstore.json" "${REPORTS_DIR}/sbom.cdx.json"
-      # 3. Attest SLSA v1.0 Provenance & sign OCI Helm chart
-      cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
-      cosign sign --yes "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+      if [ "${COSIGN_MODE}" = "kms" ]; then
+        cosign attest --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign attest --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign sign --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign sign-blob --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" --output-signature "${REPORTS_DIR}/sbom.cdx.json.sig" "${REPORTS_DIR}/sbom.cdx.json"
+        cosign attest --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+        cosign sign --yes --tlog-upload=false --key "${COSIGN_KEY_REF}" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+      else
+        cosign attest --yes --type cyclonedx --predicate "${REPORTS_DIR}/sbom.cdx.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign sign --yes "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        # 2. Sign the CycloneDX SBOM file itself as a downloadable Sigstore bundle
+        cosign sign-blob --yes --bundle "${REPORTS_DIR}/sbom.cdx.json.sigstore.json" "${REPORTS_DIR}/sbom.cdx.json"
+        # 3. Attest SLSA v1.0 Provenance & sign OCI Helm chart
+        cosign attest --yes --type https://slsa.dev/provenance/v1 --predicate "${REPORTS_DIR}/slsa-provenance.json" "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+        cosign sign --yes "${IMAGE_REPO}/charts/guestbook@${CHART_DIGEST}"
+      fi
       # 4. Publish SemVer tag ONLY after all signatures & attestations are attached (gates Kargo Warehouse)
       cosign copy "${IMAGE_REPO}@${IMAGE_DIGEST}" "${IMAGE_REPO}:${CI_COMMIT_TAG}"
   artifacts:
@@ -716,7 +763,7 @@ release:sign-and-attest:
 verify:pre-deploy:
   stage: deploy
   image:
-    name: cgr.dev/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
+    name: ${OCI_REGISTRY_CGR}/chainguard/cosign:latest-dev@sha256:d3353f0078f1373e6c1ec067a623294f80b936033e46f6f7e6316a1b58007156
     entrypoint: [""]
   script:
     - |
@@ -727,32 +774,39 @@ verify:pre-deploy:
       cosign login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
       IMAGE_DIGEST="$(awk '/digest:/ {gsub(/"/, "", $2); print $2}' "envs/${TARGET_ENV}/values.yaml")"
       IDENTITY_RE="^${CI_PROJECT_URL}//\\.gitlab-ci\\.yml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$"
-      # Verify container image signature, CycloneDX SBOM attestation, and SLSA v1.0 provenance
-      cosign verify \
-        --certificate-oidc-issuer="https://gitlab.com" \
-        --certificate-identity-regexp="${IDENTITY_RE}" \
-        "${IMAGE_REPO}@${IMAGE_DIGEST}"
-      cosign verify-attestation \
-        --type cyclonedx \
-        --certificate-oidc-issuer="https://gitlab.com" \
-        --certificate-identity-regexp="${IDENTITY_RE}" \
-        "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
-      cosign verify-attestation \
-        --type https://slsa.dev/provenance/v1 \
-        --certificate-oidc-issuer="https://gitlab.com" \
-        --certificate-identity-regexp="${IDENTITY_RE}" \
-        "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
-      # Verify OCI Helm chart signature & SLSA v1.0 provenance
+      # Verify container image & OCI Helm chart signatures, CycloneDX SBOM, and SLSA v1.0 provenance
       CHART_VER="${IMAGE_TAG#v}"
-      cosign verify \
-        --certificate-oidc-issuer="https://gitlab.com" \
-        --certificate-identity-regexp="${IDENTITY_RE}" \
-        "${IMAGE_REPO}/charts/guestbook:${CHART_VER}"
-      cosign verify-attestation \
-        --type https://slsa.dev/provenance/v1 \
-        --certificate-oidc-issuer="https://gitlab.com" \
-        --certificate-identity-regexp="${IDENTITY_RE}" \
-        "${IMAGE_REPO}/charts/guestbook:${CHART_VER}" >/dev/null
+      if [ "${COSIGN_MODE}" = "kms" ]; then
+        cosign verify --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign verify-attestation --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" --type cyclonedx "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+        cosign verify-attestation --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" --type https://slsa.dev/provenance/v1 "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+        cosign verify --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" "${IMAGE_REPO}/charts/guestbook:${CHART_VER}"
+        cosign verify-attestation --insecure-ignore-tlog --key "${COSIGN_PUB_KEY}" --type https://slsa.dev/provenance/v1 "${IMAGE_REPO}/charts/guestbook:${CHART_VER}" >/dev/null
+      else
+        cosign verify \
+          --certificate-oidc-issuer="https://gitlab.com" \
+          --certificate-identity-regexp="${IDENTITY_RE}" \
+          "${IMAGE_REPO}@${IMAGE_DIGEST}"
+        cosign verify-attestation \
+          --type cyclonedx \
+          --certificate-oidc-issuer="https://gitlab.com" \
+          --certificate-identity-regexp="${IDENTITY_RE}" \
+          "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+        cosign verify-attestation \
+          --type https://slsa.dev/provenance/v1 \
+          --certificate-oidc-issuer="https://gitlab.com" \
+          --certificate-identity-regexp="${IDENTITY_RE}" \
+          "${IMAGE_REPO}@${IMAGE_DIGEST}" >/dev/null
+        cosign verify \
+          --certificate-oidc-issuer="https://gitlab.com" \
+          --certificate-identity-regexp="${IDENTITY_RE}" \
+          "${IMAGE_REPO}/charts/guestbook:${CHART_VER}"
+        cosign verify-attestation \
+          --type https://slsa.dev/provenance/v1 \
+          --certificate-oidc-issuer="https://gitlab.com" \
+          --certificate-identity-regexp="${IDENTITY_RE}" \
+          "${IMAGE_REPO}/charts/guestbook:${CHART_VER}" >/dev/null
+      fi
   rules:
     - if: '$CI_PIPELINE_SOURCE == "trigger" && $TARGET_ENV'
 
@@ -760,7 +814,7 @@ verify:pre-deploy:
 deploy:helm:
   stage: deploy
   image:
-    name: cgr.dev/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
+    name: ${OCI_REGISTRY_CGR}/chainguard/helm:latest-dev@sha256:e8896706f4ae7e913f9ef8af30e516cab8d814acd0a3dd546d2d864721b5cd25
     entrypoint: [""]
   needs:
     - job: verify:pre-deploy

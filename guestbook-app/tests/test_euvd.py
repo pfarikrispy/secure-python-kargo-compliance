@@ -106,3 +106,34 @@ def test_reports_matching_eu_exploited_advisory_in_junit_and_sarif(tmp_path: Pat
     assert res["ruleId"] == "EUVD-2026-99999"
     assert res["level"] == "error"
     assert "EU-EXPLOITED" in res["message"]["text"]
+
+
+def test_offline_snapshot_mode_works_without_network(tmp_path: Path):
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("flask==3.1.3 \\\n    --hash=sha256:abc\n", encoding="utf-8")
+    snapshot = tmp_path / "euvd-snapshot.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "exploited": [{"id": "EUVD-2026-77777"}],
+                "advisories": [
+                    {
+                        "id": "EUVD-2026-77777",
+                        "aliases": "CVE-2026-77777",
+                        "baseScore": 8.6,
+                        "epss": 12.3,
+                        "enisaIdProduct": [{"product": {"name": "flask"}, "product_version": "< 3.2.0"}],
+                        "description": "Offline Artifactory-mirrored EUVD advisory.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    junit_out = tmp_path / "euvd-offline-junit.xml"
+    sarif_out = tmp_path / "euvd-offline.sarif"
+    rc = mod.run_euvd_check(lock, junit_out, sarif_out, fetcher=mod.make_offline_snapshot_fetcher(snapshot))
+    assert rc == 1
+    sarif = json.loads(sarif_out.read_text(encoding="utf-8"))
+    assert sarif["runs"][0]["results"][0]["ruleId"] == "EUVD-2026-77777"

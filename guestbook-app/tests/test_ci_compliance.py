@@ -46,3 +46,33 @@ def test_flags_unpinned_unisolated_pipe_to_shell_and_unhashed_pip(tmp_path: Path
     sarif = json.loads(sarif_out.read_text(encoding="utf-8"))
     error_rules = {r["ruleId"] for r in sarif["runs"][0]["results"] if r["level"] == "error"}
     assert {"CI-PIN-001", "CI-ISOLATE-001", "CI-SCRIPT-001", "CI-SCRIPT-002"} == error_rules
+
+
+def test_airgap_approved_internal_registry_enforces_single_artifactory_source(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parent.parent
+
+    # 1. Selecting NETWORK_PROFILE=airgapped (or hybrid) alone routes ALL images to Artifactory with 0 fallbacks!
+    for profile in ("hybrid", "airgapped"):
+        rc_pass = mod.run_compliance_check(
+            repo_root,
+            tmp_path / f"{profile}-pass-junit.xml",
+            tmp_path / f"{profile}-pass.sarif",
+            env_overrides={"NETWORK_PROFILE": profile},
+        )
+        assert rc_pass == 0
+        sarif_pass = json.loads((tmp_path / f"{profile}-pass.sarif").read_text(encoding="utf-8"))
+        assert sarif_pass["runs"][0]["results"] == []
+
+    # 2. If a public registry leaks in while NETWORK_PROFILE=airgapped -> fails TRUSTED-REG-001!
+    rc_fail = mod.run_compliance_check(
+        repo_root,
+        tmp_path / "airgap-fail-junit.xml",
+        tmp_path / "airgap-fail.sarif",
+        env_overrides={
+            "NETWORK_PROFILE": "airgapped",
+            "OCI_REGISTRY_DOCKER": "docker.io",
+        },
+    )
+    assert rc_fail == 1
+    sarif_fail = json.loads((tmp_path / "airgap-fail.sarif").read_text(encoding="utf-8"))
+    assert any(r["ruleId"] == "TRUSTED-REG-001" for r in sarif_fail["runs"][0]["results"])

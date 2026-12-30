@@ -1,0 +1,18 @@
+# Network Profile: HYBRID (internal Artifactory for images/PyPI/Trivy DBs + public Sigstore & live advisories)
+# Activated when GitLab Group/Project CI variable NETWORK_PROFILE == "hybrid".
+# Override ARTIFACTORY_HOST at the GitLab Group level to match your org's Artifactory hostname.
+variables:
+  ARTIFACTORY_HOST: "artifactory.corp.internal"
+  OCI_REGISTRY_CGR: "${ARTIFACTORY_HOST}/oci-approved"
+  OCI_REGISTRY_DHI: "${ARTIFACTORY_HOST}/oci-approved"
+  OCI_REGISTRY_DOCKER: "${ARTIFACTORY_HOST}/oci-approved"
+  TRIVY_DB_REPOSITORY: "${ARTIFACTORY_HOST}/oci-approved/aquasecurity/trivy-db"
+  TRIVY_CHECKS_BUNDLE_REPOSITORY: "${ARTIFACTORY_HOST}/oci-approved/aquasecurity/trivy-checks"
+  APPROVED_INTERNAL_REGISTRY: "${ARTIFACTORY_HOST}/oci-approved"
+  PIP_INDEX_URL: "https://${ARTIFACTORY_HOST}/artifactory/api/pypi/pypi-approved/simple"
+  UV_DEFAULT_INDEX: "https://${ARTIFACTORY_HOST}/artifactory/api/pypi/pypi-approved/simple"
+  SSL_CERT_FILE: "/etc/ssl/certs/corp-root-ca.pem"
+  REQUESTS_CA_BUNDLE: "/etc/ssl/certs/corp-root-ca.pem"
+  # Hybrid keeps public keyless Sigstore OIDC and live EUVD/PyPA feeds active
+  COSIGN_MODE: "keyless"
+  EUVD_OFFLINE_SNAPSHOT: ""

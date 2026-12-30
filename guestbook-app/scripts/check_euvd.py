@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import ssl
 import sys
@@ -21,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-EUVD_HOST = "euvdservices.enisa.europa.eu"
+DEFAULT_EUVD_HOST = "euvdservices.enisa.europa.eu"
 PKG_PIN_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\;]+)")
 
 
@@ -53,24 +54,54 @@ def parse_locked_packages(lock_path: Path) -> list[tuple[str, str]]:
 
 
 def fetch_euvd_json(path_and_query: str, timeout: int = 15) -> dict | list:
+    host = os.environ.get("EUVD_API_HOST", DEFAULT_EUVD_HOST).strip() or DEFAULT_EUVD_HOST
     context = ssl.create_default_context()
-    conn = http.client.HTTPSConnection(EUVD_HOST, timeout=timeout, context=context)
+    conn = http.client.HTTPSConnection(host, timeout=timeout, context=context)
     try:
         conn.request(
             "GET",
             path_and_query,
             headers={
-                "User-Agent": "guestbook-app-euvd-advisory/4.1.0",
+                "User-Agent": "guestbook-app-euvd-advisory/5.0.0",
                 "Accept": "application/json",
             },
         )
         resp = conn.getresponse()
         body = resp.read().decode("utf-8", errors="replace")
         if resp.status != 200:
-            raise OSError(f"ENISA EUVD returned HTTP {resp.status} for {path_and_query}")
+            raise OSError(f"ENISA EUVD ({host}) returned HTTP {resp.status} for {path_and_query}")
         return json.loads(body)
     finally:
         conn.close()
+
+
+def make_offline_snapshot_fetcher(snapshot_path: Path) -> Callable[[str], dict | list]:
+    """Build an air-gapped fetcher backed by an Artifactory-mirrored EUVD JSON snapshot."""
+    data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    exploited = data.get("exploited", [])
+    advisories = data.get("advisories", [])
+
+    def _offline_fetcher(path_and_query: str) -> dict | list:
+        if path_and_query == "/api/exploitedvulnerabilities":
+            return exploited
+        parsed = urllib.parse.urlparse(path_and_query)
+        params = urllib.parse.parse_qs(parsed.query)
+        product = (params.get("product") or [""])[0].lower()
+        min_score = float((params.get("fromScore") or ["0.0"])[0])
+        matched = [
+            item
+            for item in advisories
+            if isinstance(item, dict)
+            and float(item.get("baseScore") or 0.0) >= min_score
+            and any(
+                product in str((entry.get("product") or {}).get("name") or "").lower()
+                for entry in (item.get("enisaIdProduct") or [])
+                if isinstance(entry, dict)
+            )
+        ]
+        return {"items": matched, "total": len(matched)}
+
+    return _offline_fetcher
 
 
 def _extract_exact_product_version(item: dict, pkg_name: str) -> str | None:
@@ -289,7 +320,9 @@ def main(argv: list[str] | None = None) -> int:
     junit_out = Path(args[0]) if len(args) > 0 else Path("reports/euvd-junit.xml")
     sarif_out = Path(args[1]) if len(args) > 1 else Path("reports/euvd.sarif")
     lock_path = Path(args[2]) if len(args) > 2 else Path("requirements.lock")
-    return run_euvd_check(lock_path, junit_out, sarif_out)
+    snapshot_env = os.environ.get("EUVD_OFFLINE_SNAPSHOT", "").strip()
+    fetcher = make_offline_snapshot_fetcher(Path(snapshot_env)) if snapshot_env else fetch_euvd_json
+    return run_euvd_check(lock_path, junit_out, sarif_out, fetcher=fetcher)
 
 
 if __name__ == "__main__":
