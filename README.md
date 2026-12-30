@@ -21,7 +21,9 @@ Every promotion task begins with a tag-filtered **`verify-ci-passed` HTTP gate**
 | **`staging`** | Upstream `dev` stage | Generated branch + **GitLab MR** (`provider: gitlab`) updating `envs/staging/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm` | Polls `/version` (`15m`) + `/healthz` (`5m`) + `/api/entries` (`2m`) |
 | **`prod`** | Upstream `staging` stage | Generated branch + approval-gated **GitLab MR** (`change-approval-required`) updating `envs/prod/values.yaml` (`tag` + `digest`); waits for merge | Triggers GitLab CI `deploy:helm`, posts release webhook after checks pass | Polls `/version` (`15m`) + `/healthz` (`5m`) + `/api/entries` (`2m`) |
 
-## GitLab CI Pipeline (`.gitlab-ci.yml`)
+## GitLab CI Pipeline (`.gitlab-ci.yml`) & Network Profiles (`ci/profiles/`)
+
+All registry prefixes, Python indexes, and Trivy DB endpoints are hidden behind **`NETWORK_PROFILE`** (`public` | `hybrid` | `airgapped`) in [`ci/profiles/`](./ci/profiles/). Setting `NETWORK_PROFILE=airgapped` (or `hybrid`) at the GitLab Group/Project level routes all CI images, Trivy DBs, and PyPI installs through a single internal Artifactory host and activates strict single-registry enforcement in `ci:pipeline-compliance`.
 
 All CI job images are pinned to verified `@sha256:...` digests (kept updated via `renovate.json`), prioritizing `cgr.dev` / `dhi.io` hardened images. Every static read-only job enforces **`inherit: { variables: false }`**, pairs **two independent scanner opinions** across Kubernetes/Kargo IaC (`Checkov` + `Trivy misconfig`), Python helper-script SAST (`Bandit` + `Ruff`), secrets (`Gitleaks` + `Trivy secret`), and `.gitlab-ci.yml` compliance (`Checkov gitlab_ci` + `ci:pipeline-compliance`), and publishes all scan results as GitLab CI artifacts (`when: always`) in **both JUnit XML (`artifacts.reports.junit`) and SARIF 2.1.0**:
 

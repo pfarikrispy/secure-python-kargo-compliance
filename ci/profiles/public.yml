@@ -1,0 +1,13 @@
+# Network Profile: PUBLIC (default base profile)
+# Loaded unconditionally so forks and connected environments work out of the box.
+# Override by setting GitLab Group/Project CI variable:
+#   NETWORK_PROFILE = hybrid | airgapped
+variables:
+  OCI_REGISTRY_CGR: "cgr.dev"
+  OCI_REGISTRY_DHI: "dhi.io"
+  OCI_REGISTRY_DOCKER: "docker.io"
+  PIP_INDEX_URL: "https://pypi.org/simple"
+  UV_DEFAULT_INDEX: "https://pypi.org/simple"
+  TRIVY_DB_REPOSITORY: "ghcr.io/aquasecurity/trivy-db"
+  TRIVY_CHECKS_BUNDLE_REPOSITORY: "ghcr.io/aquasecurity/trivy-checks"
+  APPROVED_INTERNAL_REGISTRY: ""

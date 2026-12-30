@@ -18,6 +18,7 @@
 
 # [CI/CD & Compliance]
 # /.gitlab-ci.yml                          @platform-team @security-team
+# /ci/profiles/                            @platform-team @security-team
 # /.checkov.yaml                           @security-team @platform-team
 # /compliance/                             @security-team
 # /scripts/                                @security-team @platform-team
