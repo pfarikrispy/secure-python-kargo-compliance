@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-30
+
+### Changed
+- Clarified the `v1.0.0` → `v1.1.0+` origin story in the workspace root `README.md` (VM-based app with Ansible DTAP promotion modernized via CKAD learnings into a hardened containerized app delivered with Akuity Kargo).
+
 ## [5.0.0] - 2026-12-30
 
 ### Air-Gapped / Private Network Profiles (`NETWORK_PROFILE`: `public` | `hybrid` | `airgapped`)
