@@ -1,0 +1,29 @@
+# Central Trusted Container Registry Policy (consumed by policy/dockerfile.rego & policy/gitlab_ci.rego)
+registries:
+  active_profile: "public"
+
+  trusted_registries:
+    - "dhi.io/"
+    - "cgr.dev/chainguard/"
+
+  approved_fallbacks:
+    "docker.io/bridgecrew/checkov": "No free dhi.io or cgr.dev equivalent for Checkov; digest-pinned and isolated."
+    "docker.io/openpolicyagent/conftest": "Official CNCF OPA Conftest image (no free dhi.io or cgr.dev equivalent); digest-pinned and isolated."
+
+  # Network profile defaults (mirrors ci/profiles/*.yml for static evaluation)
+  profiles:
+    public:
+      approved_internal_registry: ""
+      oci_registry_cgr: "cgr.dev"
+      oci_registry_dhi: "dhi.io"
+      oci_registry_docker: "docker.io"
+    hybrid:
+      approved_internal_registry: "artifactory.corp.internal/oci-approved"
+      oci_registry_cgr: "artifactory.corp.internal/oci-approved"
+      oci_registry_dhi: "artifactory.corp.internal/oci-approved"
+      oci_registry_docker: "artifactory.corp.internal/oci-approved"
+    airgapped:
+      approved_internal_registry: "artifactory.corp.internal/oci-approved"
+      oci_registry_cgr: "artifactory.corp.internal/oci-approved"
+      oci_registry_dhi: "artifactory.corp.internal/oci-approved"
+      oci_registry_docker: "artifactory.corp.internal/oci-approved"
