@@ -1,0 +1,43 @@
+# ==============================================================================
+# Central CVE Thresholds, Allowed Severity Ranges & Time-Bound Waivers
+# ==============================================================================
+# Consumed by `policy/cve.rego` via Conftest across Trivy JSON, pip-audit JSON,
+# and ENISA EUVD reports.
+#
+# HOW TO ADD A TEMPORARY WAIVER:
+#   1. Open an MR against `compliance-policies` (requires Security CODEOWNERS approval).
+#   2. Add an entry under `cve_policy.waivers:` with a mandatory `expires` date
+#      (YYYY-MM-DD, max 90 days), `ticket`, `approved_by`, and `reason`.
+#   3. Active waivers downgrade `deny` -> `warn` (still visible in CI JUnit/SARIF).
+#   4. Expired waivers automatically FAIL the build (`CVE-WAIVER-EXPIRED`).
+# ==============================================================================
+
+cve_policy:
+  thresholds:
+    # Block any unwaived finding with these severities
+    blocked_severities:
+      - "HIGH"
+      - "CRITICAL"
+    # Block any unwaived finding with CVSS v3/v4 base score >= max_cvss
+    max_cvss: 7.0
+    # Allowed budget for MEDIUM findings before failing (0 = block all MEDIUM)
+    max_medium_count: 10
+    # Block any unwaived finding with EPSS exploitation probability >= 10.0%
+    max_epss_percent: 10.0
+    # Always block CISA KEV / ENISA EU-KEV exploited vulnerabilities (cannot be silently waived)
+    block_known_exploited: true
+
+  # Reference evaluation date (ISO-8601 YYYY-MM-DD). Override in CI via
+  # `--data` when evaluating time-bound waiver expiry.
+  policy_date: "2026-12-30"
+
+  # Central list of approved, time-bound CVE waivers.
+  # Keep empty when no exceptions are active.
+  waivers: []
+    # Example waiver (uncomment and fill out via Security-approved MR):
+    # - id: "CVE-2026-12345"
+    #   package: "example-lib"          # optional; omit or "*" to match any package
+    #   expires: "2027-03-31"           # mandatory YYYY-MM-DD; expired waivers FAIL CI
+    #   ticket: "SEC-4042"
+    #   approved_by: "@security-lead"
+    #   reason: "Vulnerable code path unreachable in Guestbook; upstream fix tracked in PR #88."
