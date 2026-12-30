@@ -62,7 +62,7 @@ def fetch_euvd_json(path_and_query: str, timeout: int = 15) -> dict | list:
             "GET",
             path_and_query,
             headers={
-                "User-Agent": "guestbook-app-euvd-advisory/5.0.0",
+                "User-Agent": "guestbook-app-euvd-advisory/6.0.0",
                 "Accept": "application/json",
             },
         )

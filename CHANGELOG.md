@@ -5,6 +5,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-30
+
+### Central OPA/Rego Policy Bundle (`compliance-policies/` as a Signed OCI Artifact)
+- **Centralized Policy-as-Code (`policy:conftest`):** Migrated Dockerfile digest/registry/non-root rules (`dockerfile.rego`), GitLab CI supply-chain rules (`gitlab_ci.rego`), Post-Quantum Cryptography rules (`pqc.rego`), and CVE thresholds & time-bound waivers (`cve.rego`, `data/cve_policy.yaml`) into a central OPA/Rego repository (`compliance-policies/`).
+- **Signed OCI Bundle & Artifactory Integration:** `compliance-policies` runs `conftest verify`, publishes an immutable OCI artifact via `conftest push`, and signs it with Cosign (`keyless` or air-gapped `kms`). Both `guestbook-app` and `kargo-promotion-config` pull `oci://${POLICY_BUNDLE_REF}` — which automatically points to `${ARTIFACTORY_HOST}/oci-approved/compliance-policies:v6.0.0` under `NETWORK_PROFILE=hybrid|airgapped` with zero additional network endpoints.
+- **Massive Repo Simplification:** Deleted `scripts/check_dockerfile_digests.py`, `scripts/check_trusted_registries.py`, `compliance/trusted-registries.yaml`, `tests/test_dockerfile_digests.py`, and `tests/test_ci_compliance.py` (~900 lines removed from `guestbook-app` alone).
+
+### Added
+- `policy:conftest` and `provenance:slsa` jobs in `.gitlab-ci.yml`, plus `POLICY_BUNDLE_REF` in `ci/profiles/{public,hybrid,airgapped}.yml`.
+
+### Changed *(Breaking: Custom Python Policy Scripts Replaced by Central OCI Rego Bundle)*
+- Updated `README.md`, workspace `README.md`, `compliance/airgap-artifactory-guide.md`, `evolution.md`, `pyproject.toml` (`6.0.0`), `uv.lock`, `scripts/check_euvd.py` (`6.0.0`), and `charts/guestbook/Chart.yaml` (`version: 3.0.0`, `appVersion: "6.0.0"`).
+
+### Removed
+- `scripts/check_dockerfile_digests.py`, `scripts/check_trusted_registries.py`, `compliance/trusted-registries.yaml`, `tests/test_dockerfile_digests.py`, and `tests/test_ci_compliance.py`.
+
 ## [5.0.1] - 2026-12-30
 
 ### Changed

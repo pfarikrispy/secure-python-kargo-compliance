@@ -76,7 +76,6 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 
 | Stage | Job | Image (Digest-Pinned) | Purpose & Artifacts |
 | :--- | :--- | :--- | :--- |
-| `lint` | `lint:dockerfile-digests` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Fails if any `Dockerfile`, `Dockerfile.*`, or `*.Dockerfile` `FROM` omits `@sha256:` → `dockerfile-digests.{sarif,-junit.xml}` |
 | `lint` | `lint:helm` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Lints & templates `charts/guestbook` for `dev`, `staging`, `prod` |
 | `lint` | `lint:uv-lock` | `dhi.io/uv:0.14.0-debian13-dev@sha256:...` | Verifies zero drift between `uv.lock` and exported SHA-256 `requirements*.lock` (`uv export --frozen`) |
 | `security` | `verify:base-images` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies Chainguard Cosign signatures & resolves verified `linux/amd64` SPDX DSSE SBOM attestations (`base-*.spdx.dsse.json`) |
@@ -92,7 +91,8 @@ Every CI job image is pinned to a verified `@sha256:...` digest (kept updated vi
 | `test` | `test:python` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Runs `pytest` with hash-locked deps → `pytest.{sarif,-junit.xml}` |
 | `package` | `build:distroless-image` | `dhi.io/buildkit:0.35.2-debian13-dev@sha256:...` | Rootless `buildctl-daemonless.sh` build & push of candidate `:$CI_COMMIT_SHORT_SHA` image + registry buildcache + `build-metadata.json` |
 | `container-scan` | `scan:container-cve` | `dhi.io/trivy:0.77.0-debian13-dev@sha256:...` | Generates CycloneDX SBOM (`sbom.cdx.json`) & scans candidate SHA image for `HIGH,CRITICAL` CVEs and embedded secrets (`--scanners vuln,secret`) → `trivy.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, safe `script:` rules (`scripts/check_trusted_registries.py`) + SLSA v1.0 predicate (`scripts/generate_slsa_provenance.py`) → `trusted-registries.{sarif,-junit.xml}`, `slsa-provenance.json` |
+| `ci-compliance` | `policy:conftest` | `docker.io/openpolicyagent/conftest:v0.71.1@sha256:...` | **Central OPA/Rego Policy Bundle**: pulls Cosign-signed OCI bundle (`oci://${POLICY_BUNDLE_REF}`, hosted in Artifactory `oci-approved` under `hybrid`/`airgapped`) and enforces `dockerfile.rego`, `gitlab_ci.rego`, `pqc.rego`, and `cve.rego` (thresholds & time-bound waivers) → `conftest-*-junit.xml` |
+| `ci-compliance` | `provenance:slsa` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Generates SLSA v1.0 Provenance predicate (`scripts/generate_slsa_provenance.py`) → `slsa-provenance.json` |
 | `release` | `release:publish-helm-oci` | `cgr.dev/chainguard/helm:latest-dev@sha256:...` | Packages & pushes Helm chart as OCI artifact (`oci://<registry>/charts/guestbook`) |
 | `release` | `release:sign-and-attest` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Extracts digest from BuildKit `build-metadata.json`, keyless-signs & attests container image (SLSA v1.0 + CycloneDX SBOM), signs SBOM blob & OCI Helm chart, then publishes `:$CI_COMMIT_TAG` via `cosign copy` (closing the unsigned-tag race window for Kargo) |
 | `deploy` | `verify:pre-deploy` | `cgr.dev/chainguard/cosign:latest-dev@sha256:...` | Verifies container image & OCI Helm chart Cosign signatures, CycloneDX SBOM, and SLSA v1.0 Provenance before deploy |
@@ -111,8 +111,9 @@ trivy fs --scanners vuln,misconfig,secret,license --severity HIGH,CRITICAL .
 bandit -r app scripts
 ruff check app scripts tests
 pip-audit --require-hashes --disable-pip --strict --vulnerability-service pypi -r requirements.lock
-python3.13 scripts/check_dockerfile_digests.py
-python3.13 scripts/check_trusted_registries.py
+conftest test -p ../compliance-policies/policy -d ../compliance-policies/data -n dockerfile Dockerfile
+conftest test -p ../compliance-policies/policy -d ../compliance-policies/data -n gitlab_ci .gitlab-ci.yml
+conftest test -p ../compliance-policies/policy -d ../compliance-policies/data -n pqc compliance/cbom.cdx.json compliance/ingress-nginx-pqc-configmap.yaml
 python3.13 scripts/generate_cbom_and_audit.py
 python3.13 scripts/check_euvd.py
 ```

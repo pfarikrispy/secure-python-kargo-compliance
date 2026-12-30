@@ -18,3 +18,4 @@ variables:
   COSIGN_MODE: "kms"
   # Offline EUVD JSON snapshot mirrored from DMZ into Artifactory Generic repo
   EUVD_OFFLINE_SNAPSHOT: "/opt/sec-feeds/euvd-snapshot.json"
+  POLICY_BUNDLE_REF: "${ARTIFACTORY_HOST}/oci-approved/compliance-policies:v6.0.0"
