@@ -16,3 +16,4 @@ variables:
   # Hybrid keeps public keyless Sigstore OIDC and live EUVD/PyPA feeds active
   COSIGN_MODE: "keyless"
   EUVD_OFFLINE_SNAPSHOT: ""
+  POLICY_BUNDLE_REF: "${ARTIFACTORY_HOST}/oci-approved/compliance-policies:v6.0.0"

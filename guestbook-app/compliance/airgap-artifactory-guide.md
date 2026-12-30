@@ -8,7 +8,7 @@ Ask the Artifactory team to provision these repositories under `artifactory.corp
 
 | Artifactory Repo | Type | Upstream / Purpose |
 | :--- | :--- | :--- |
-| `oci-approved` | **Docker Virtual** | Aggregates curated, Xray-scanned remote caches for `cgr.dev`, `dhi.io`, `docker.io` (for `checkov`), and `ghcr.io/aquasecurity` (`trivy-db` + `trivy-checks` OCI artifacts), plus local promoted app images & OCI Helm charts. |
+| `oci-approved` | **Docker Virtual** | Aggregates curated, Xray-scanned remote caches for `cgr.dev`, `dhi.io`, `docker.io` (`checkov`, `conftest`), and `ghcr.io/aquasecurity` (`trivy-db` + `trivy-checks` OCI artifacts), plus local promoted app images, OCI Helm charts, and the **Cosign-signed OCI OPA/Rego policy bundle** (`compliance-policies`). |
 | `pypi-approved` | **PyPI Virtual** | Curated remote cache of `https://pypi.org/simple` serving exact SHA-256 wheels matching `uv.lock` and `requirements*.lock` (`--require-hashes` works unchanged). |
 | `sec-feeds-generic` | **Generic Local** | Receives scheduled DMZ syncs of offline advisory snapshots (e.g. `euvd-snapshot.json` for `sca:euvd-advisory`, optional OSV/PyPA zip for offline SCA). |
 | `corp-pki-generic` | **Generic Local** *(optional)* | Hosts the internal root CA PEM (`corp-root-ca.pem`) and internal Cosign public key (`cosign.pub`) if not already baked onto GitLab Runners. |

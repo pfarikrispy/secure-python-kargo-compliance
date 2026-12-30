@@ -52,6 +52,7 @@ variables:
     TRIVY_CHECKS_BUNDLE_REPOSITORY: "${TRIVY_CHECKS_BUNDLE_REPOSITORY}"
     APPROVED_INTERNAL_REGISTRY: "${APPROVED_INTERNAL_REGISTRY}"
     EUVD_OFFLINE_SNAPSHOT: "${EUVD_OFFLINE_SNAPSHOT}"
+    POLICY_BUNDLE_REF: "${POLICY_BUNDLE_REF}"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -61,29 +62,7 @@ variables:
 # Stage: lint
 # ==============================================================================
 
-# 1. Enforce @sha256 digest pinning across all Dockerfiles (Dockerfile, Dockerfile.*, *.Dockerfile)
-lint:dockerfile-digests:
-  stage: lint
-  image:
-    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
-    entrypoint: [""]
-  <<: *isolated_default_job
-  before_script:
-    - mkdir -p "${REPORTS_DIR}"
-  script:
-    - python3 scripts/check_dockerfile_digests.py \
-        "${REPORTS_DIR}/dockerfile-digests-junit.xml" \
-        "${REPORTS_DIR}/dockerfile-digests.sarif"
-  artifacts:
-    when: always
-    expire_in: 30 days
-    paths:
-      - "${REPORTS_DIR}/dockerfile-digests.sarif"
-      - "${REPORTS_DIR}/dockerfile-digests-junit.xml"
-    reports:
-      junit: "${REPORTS_DIR}/dockerfile-digests-junit.xml"
-
-# 2. Lint Helm chart and validate rendering for all folder-based environments (Chainguard hardened)
+# 1. Lint Helm chart and validate rendering for all folder-based environments (Chainguard hardened)
 lint:helm:
   stage: lint
   image:
@@ -630,11 +609,57 @@ scan:container-cve:
       junit: "${REPORTS_DIR}/trivy-junit.xml"
 
 # ==============================================================================
-# Stage: ci-compliance (2nd independent .gitlab-ci.yml compliance opinion + SLSA v1.0 provenance)
+# Stage: ci-compliance (Central OPA/Rego Policy Bundle via Conftest + SLSA v1.0)
 # ==============================================================================
 
-# 11. GitLab CI & Registry Supply-Chain Compliance Opinion #2 (alongside Checkov gitlab_ci) + SLSA v1.0 predicate
-ci:pipeline-compliance:
+# 11a. Central OPA/Rego Policy Enforcement (Dockerfile, GitLab CI, PQC & CVE Thresholds/Waivers)
+#      Replaces repo-local check_dockerfile_digests.py & check_trusted_registries.py scripts.
+policy:conftest:
+  stage: ci-compliance
+  image:
+    name: ${OCI_REGISTRY_DOCKER}/openpolicyagent/conftest:v0.71.1@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0
+    entrypoint: [""]
+  needs:
+    - job: security:crypto-cbom
+      artifacts: true
+      optional: true
+    - job: sca:euvd-advisory
+      artifacts: true
+      optional: true
+  <<: *isolated_default_job
+  before_script:
+    - mkdir -p "${REPORTS_DIR}"
+  script:
+    - |
+      set +e
+      conftest pull "oci://${POLICY_BUNDLE_REF}"
+      printf '{"registries":{"active_profile":"%s"},"cve_policy":{"policy_date":"%s"}}\n' \
+        "${NETWORK_PROFILE:-public}" "$(date -u +%Y-%m-%d)" > /tmp/runtime-policy-data.json
+      FAIL=0
+      conftest test -p policy -d data -d /tmp/runtime-policy-data.json -n dockerfile \
+        -o junit Dockerfile > "${REPORTS_DIR}/conftest-dockerfile-junit.xml" || FAIL=1
+      conftest test -p policy -d data -d /tmp/runtime-policy-data.json -n gitlab_ci \
+        -o junit .gitlab-ci.yml > "${REPORTS_DIR}/conftest-gitlab-ci-junit.xml" || FAIL=1
+      conftest test -p policy -d data -d /tmp/runtime-policy-data.json -n pqc \
+        -o junit compliance/cbom.cdx.json compliance/ingress-nginx-pqc-configmap.yaml \
+        > "${REPORTS_DIR}/conftest-pqc-junit.xml" || FAIL=1
+      if [ -f "${REPORTS_DIR}/euvd.sarif" ]; then
+        conftest test -p policy -d data -d /tmp/runtime-policy-data.json -n cve \
+          -o junit "${REPORTS_DIR}/euvd.sarif" > "${REPORTS_DIR}/conftest-cve-junit.xml" || FAIL=1
+      fi
+      set -e
+      exit "${FAIL}"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "${REPORTS_DIR}/conftest-*-junit.xml"
+    reports:
+      junit:
+        - "${REPORTS_DIR}/conftest-*-junit.xml"
+
+# 11b. Generate SLSA v1.0 Provenance predicate for container image & OCI Helm chart
+provenance:slsa:
   stage: ci-compliance
   image:
     name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
@@ -643,30 +668,14 @@ ci:pipeline-compliance:
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
-    - |
-      set +e
-      python3 scripts/check_trusted_registries.py \
-        "${REPORTS_DIR}/trusted-registries-junit.xml" \
-        "${REPORTS_DIR}/trusted-registries.sarif"
-      REGISTRY_EXIT=$?
-      python3 scripts/generate_slsa_provenance.py \
+    - python3 scripts/generate_slsa_provenance.py \
         "${REPORTS_DIR}/slsa-provenance.json" \
         "container-image-and-helm-chart"
-      SLSA_EXIT=$?
-      set -e
-      if [ "${REGISTRY_EXIT}" -ne 0 ] || [ "${SLSA_EXIT}" -ne 0 ]; then
-        exit 1
-      fi
   artifacts:
     when: always
     expire_in: 30 days
     paths:
-      - "${REPORTS_DIR}/trusted-registries.sarif"
-      - "${REPORTS_DIR}/trusted-registries-junit.xml"
       - "${REPORTS_DIR}/slsa-provenance.json"
-    reports:
-      junit:
-        - "${REPORTS_DIR}/trusted-registries-junit.xml"
 
 # ==============================================================================
 # Stage: release (publish OCI Helm chart, Cosign sign & SLSA/SBOM attest by digest, then tag SemVer)
@@ -682,7 +691,7 @@ release:publish-helm-oci:
     - job: lint:helm
     - job: iac:checkov
     - job: security:trivy-fs
-    - job: ci:pipeline-compliance
+    - job: policy:conftest
   script:
     - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
     - CHART_VER="${CI_COMMIT_TAG#v}"
@@ -709,7 +718,8 @@ release:sign-and-attest:
       artifacts: true
     - job: iac:checkov
     - job: security:trivy-fs
-    - job: ci:pipeline-compliance
+    - job: policy:conftest
+    - job: provenance:slsa
       artifacts: true
     - job: release:publish-helm-oci
       artifacts: true

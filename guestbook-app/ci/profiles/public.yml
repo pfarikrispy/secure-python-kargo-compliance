@@ -13,3 +13,4 @@ variables:
   APPROVED_INTERNAL_REGISTRY: ""
   COSIGN_MODE: "keyless"
   EUVD_OFFLINE_SNAPSHOT: ""
+  POLICY_BUNDLE_REF: "registry.gitlab.com/example-group/compliance-policies:v6.0.0"
