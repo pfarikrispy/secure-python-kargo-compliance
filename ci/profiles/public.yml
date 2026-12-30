@@ -11,3 +11,4 @@ variables:
   TRIVY_DB_REPOSITORY: "ghcr.io/aquasecurity/trivy-db"
   TRIVY_CHECKS_BUNDLE_REPOSITORY: "ghcr.io/aquasecurity/trivy-checks"
   APPROVED_INTERNAL_REGISTRY: ""
+  POLICY_BUNDLE_REF: "registry.gitlab.com/example-group/compliance-policies:v6.0.0"

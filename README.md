@@ -37,7 +37,7 @@ All CI job images are pinned to verified `@sha256:...` digests (kept updated via
 | `security` | `sast:ruff` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **Python SAST Opinion #2**: hash-locked `ruff==0.17.8` (`S,B,F,E9` rules) on `scripts/` → `ruff.{sarif,-junit.xml}` |
 | `security` | `secrets:gitleaks` | `dhi.io/gitleaks:8.30.1-debian13-dev@sha256:...` | **Secrets Opinion #1**: scans full Git commit history (`GIT_DEPTH: 0`) → `gitleaks.{sarif,-junit.xml}` |
 | `security` | `security:crypto-cbom` *(allow_failure)* | `cgr.dev/chainguard/python:latest-dev@sha256:...` | Audits weak TLS/keys/ciphers/hashes & generates CycloneDX 1.6 CBOM → `cbom.cdx.json`, `crypto-audit.{sarif,-junit.xml}` |
-| `ci-compliance` | `ci:pipeline-compliance` | `cgr.dev/chainguard/python:latest-dev@sha256:...` | **GitLab CI Opinion #2**: enforces trusted registries, `@sha256:` CI pins, fallback `inherit: variables: false`, and safe `script:` rules (`scripts/check_trusted_registries.py`) → `trusted-registries.{sarif,-junit.xml}` |
+| `ci-compliance` | `policy:conftest` | `docker.io/openpolicyagent/conftest:v0.71.1@sha256:...` | **Central OPA/Rego Policy Bundle**: pulls Cosign-signed OCI bundle (`oci://${POLICY_BUNDLE_REF}`, routed to Artifactory `oci-approved` under `hybrid`/`airgapped`) and enforces `gitlab_ci.rego` alongside Checkov → `conftest-gitlab-ci-junit.xml` |
 
 ## Governance (`CODEOWNERS` & Renovate)
 
@@ -62,6 +62,6 @@ checkov -f .gitlab-ci.yml --framework gitlab_ci
 trivy fs --scanners vuln,misconfig,secret,license --severity HIGH,CRITICAL --skip-files credentials/secrets.example.yaml .
 bandit -r scripts
 ruff check --target-version py313 --select S,B,F,E9 scripts
-python3.13 scripts/check_trusted_registries.py
+conftest test -p ../compliance-policies/policy -d ../compliance-policies/data -n gitlab_ci .gitlab-ci.yml
 python3.13 scripts/generate_cbom_and_audit.py
 ```

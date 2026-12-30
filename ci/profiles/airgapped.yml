@@ -12,3 +12,4 @@ variables:
   UV_DEFAULT_INDEX: "https://${ARTIFACTORY_HOST}/artifactory/api/pypi/pypi-approved/simple"
   SSL_CERT_FILE: "/etc/ssl/certs/corp-root-ca.pem"
   REQUESTS_CA_BUNDLE: "/etc/ssl/certs/corp-root-ca.pem"
+  POLICY_BUNDLE_REF: "${ARTIFACTORY_HOST}/oci-approved/compliance-policies:v6.0.0"

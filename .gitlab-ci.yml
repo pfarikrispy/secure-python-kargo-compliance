@@ -40,6 +40,7 @@ variables:
     TRIVY_DB_REPOSITORY: "${TRIVY_DB_REPOSITORY}"
     TRIVY_CHECKS_BUNDLE_REPOSITORY: "${TRIVY_CHECKS_BUNDLE_REPOSITORY}"
     APPROVED_INTERNAL_REGISTRY: "${APPROVED_INTERNAL_REGISTRY}"
+    POLICY_BUNDLE_REF: "${POLICY_BUNDLE_REF}"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -258,25 +259,26 @@ security:crypto-cbom:
     reports:
       junit: "${REPORTS_DIR}/crypto-audit-junit.xml"
 
-# 5. GitLab CI & Registry Supply-Chain Compliance Opinion #2 (alongside Checkov gitlab_ci)
-ci:pipeline-compliance:
+# 5. Central OPA/Rego Policy Enforcement (GitLab CI & Registry Compliance Opinion #2 alongside Checkov)
+policy:conftest:
   stage: ci-compliance
   image:
-    name: ${OCI_REGISTRY_CGR}/chainguard/python:latest-dev@sha256:debc96cee31cdff9b5b26fb8cc95c5bf7ebcd3ed13ec8f4f04d010ade64ef4e6
+    name: ${OCI_REGISTRY_DOCKER}/openpolicyagent/conftest:v0.71.1@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0
     entrypoint: [""]
   <<: *isolated_default_job
   before_script:
     - mkdir -p "${REPORTS_DIR}"
   script:
-    - python3 scripts/check_trusted_registries.py \
-        "${REPORTS_DIR}/trusted-registries-junit.xml" \
-        "${REPORTS_DIR}/trusted-registries.sarif"
+    - |
+      conftest pull "oci://${POLICY_BUNDLE_REF}"
+      printf '{"registries":{"active_profile":"%s"}}\n' "${NETWORK_PROFILE:-public}" > /tmp/runtime-policy-data.json
+      conftest test -p policy -d data -d /tmp/runtime-policy-data.json -n gitlab_ci \
+        -o junit .gitlab-ci.yml > "${REPORTS_DIR}/conftest-gitlab-ci-junit.xml"
   artifacts:
     when: always
     expire_in: 30 days
     paths:
-      - "${REPORTS_DIR}/trusted-registries.sarif"
-      - "${REPORTS_DIR}/trusted-registries-junit.xml"
+      - "${REPORTS_DIR}/conftest-gitlab-ci-junit.xml"
     reports:
       junit:
-        - "${REPORTS_DIR}/trusted-registries-junit.xml"
+        - "${REPORTS_DIR}/conftest-gitlab-ci-junit.xml"
