@@ -28,13 +28,16 @@ All registry URLs, Python indexes, Trivy DB endpoints, Cosign modes, and offline
 
 See [`guestbook-app/compliance/airgap-artifactory-guide.md`](./guestbook-app/compliance/airgap-artifactory-guide.md) for the 4 Artifactory repositories to provision and DMZ curation setup.
 
-## Project Evolution (`v1.0.0` → `v5.0.0`)
+## Project Evolution (`v1.0.0` → `v5.0.1`)
+
+The project began as a **VM-based Python application promoted across DTAP environments with Ansible** (`v1.0.0`). After the team completed **CKAD training**, we modernized it into a **hardened, distroless containerized app** deployed via Helm and promoted through **Akuity Kargo** on GitLab — iteratively adding supply-chain security, PQC readiness, toolset consolidation, and air-gapped Artifactory network profiles.
 
 The full commit-by-commit file tree is tracked in [`guestbook-app/evolution.md`](./guestbook-app/evolution.md). High-level milestones:
 
 | Version | Milestone | What Changed |
 | :--- | :--- | :--- |
-| **`v1.0.0` – `v1.7.0`** | VM Baseline → Containers & CI Gates | Started as an Ansible/systemd VM app, moved to Chainguard Python 3.13 containers + Helm + GitLab CI, added Checkov/Gitleaks/Trivy with JUnit + SARIF outputs, prioritized `dhi.io`/`cgr.dev`, and added the Kargo `verify-ci-passed` gate. |
+| **`v1.0.0`** | VM-Based App & Ansible DTAP | Started as a Python Guestbook deployed to cloud VMs using **Ansible** and `systemd` across folder-based **DTAP** environments on `main` (preserved in tag `v1.0.0`). |
+| **`v1.1.0` – `v1.7.0`** | Containerization (CKAD) & Kargo Delivery | Applied **CKAD learnings** to containerize the app into a minimal non-root Chainguard Python 3.13 image with a Helm chart, moved delivery to **Akuity Kargo** on GitLab CI, added Checkov/Gitleaks/Trivy (JUnit + SARIF), prioritized `dhi.io`/`cgr.dev`, and added Kargo's `verify-ci-passed` gate. |
 | **`v2.0.0` – `v2.1.0`** | Runtime & Dockerfile Hardening | Added `NetworkPolicy`, PDBs, topology spread, create-before-destroy rollouts, CSRF + rate limiting, commented-out `CODEOWNERS`, Renovate, and mandatory `@sha256:` pinning on all Dockerfiles. |
 | **`v3.0.0` – `v3.5.0`** | Supply Chain & PQC Readiness | Added upstream base-image Cosign + SBOM checks, keyless Cosign + SLSA v1.0 Provenance for images and OCI Helm charts, Kyverno admission policy, Gunicorn `27.0.1`, ECDSA P-384 certificates, hybrid PQC TLS 1.3 config, and CycloneDX 1.6 CBOM auditing. |
 | **`v3.6.0` – `v4.0.0`** | 6-Stage Toolset Consolidation & `uv` | Cut fallback CI images from 7 down to 1 (`checkov`), kept two independent scanners per domain (`Checkov` + `Trivy`, `Bandit` + `Ruff`, `Trivy` + `pip-audit`, `Gitleaks` + `Trivy`), moved BuildKit/Trivy/Gitleaks to `dhi.io`, removed `crane` (atomic sign-then-tag via `cosign copy`) and Argo Rollouts CRDs, pruned legacy VM files from `main` (preserved in tag `v1.0.0`), and standardized on `uv` / `uv.lock`. |
